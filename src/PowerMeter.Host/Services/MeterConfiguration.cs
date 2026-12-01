@@ -1,0 +1,161 @@
+using PowerMeter.Core.Abstractions;
+using PowerMeter.Core.Models;
+using PowerMeter.Core.State;
+using PowerMeter.Hardware.I2c;
+
+namespace PowerMeter.Host.Services;
+
+/// <summary>
+/// Единая точка чтения и изменения конфигурации: БД + применение к железу.
+/// Фоновые сервисы сравнивают <see cref="Version"/>, чтобы понять, что пора перечитать каналы.
+/// </summary>
+public sealed class MeterConfiguration
+{
+    private readonly IConfigRepository _repository;
+    private readonly BoardService _boards;
+    private readonly MeterState _state;
+    private readonly MeterSettings _bootstrap;
+    private readonly ILogger<MeterConfiguration> _logger;
+
+    private MeterSettings _settings;
+    private IReadOnlyList<ChannelConfig> _channels = Array.Empty<ChannelConfig>();
+    private long _version;
+
+    public MeterConfiguration(
+        IConfigRepository repository,
+        BoardService boards,
+        MeterState state,
+        MeterSettings bootstrap,
+        ILogger<MeterConfiguration> logger)
+    {
+        _repository = repository;
+        _boards = boards;
+        _state = state;
+        _bootstrap = bootstrap.Clone();
+        _settings = bootstrap.Clone();
+        _logger = logger;
+    }
+
+    public MeterSettings Settings => Volatile.Read(ref _settings);
+
+    public IReadOnlyList<ChannelConfig> Channels => Volatile.Read(ref _channels);
+
+    public long Version => Interlocked.Read(ref _version);
+
+    public async Task ReloadAsync(CancellationToken cancellationToken = default)
+    {
+        var settings = await _repository.GetSettingsAsync(cancellationToken);
+        ApplyInfrastructureOverrides(settings);
+
+        var channels = await _repository.GetChannelsAsync(cancellationToken);
+        var chips = await _repository.GetChipsAsync(cancellationToken);
+
+        Volatile.Write(ref _settings, settings);
+        Volatile.Write(ref _channels, channels);
+        Interlocked.Increment(ref _version);
+
+        _boards.ApplyConfiguration(chips, settings.FirstBoardAddress, settings.ChipCount, settings.I2cEnabled);
+        _state.BumpConfigVersion();
+    }
+
+    public async Task<MeterSettings> SaveSettingsAsync(MeterSettings settings, CancellationToken cancellationToken = default)
+    {
+        var normalized = settings.Clone().Normalize();
+        normalized.DatabasePath = _settings.DatabasePath;
+
+        _logger.LogInformation(
+            "Сохранение настроек: источник {Source}, чипов {ChipCount}, порт Modbus {Port}",
+            normalized.Source, normalized.ChipCount, normalized.ModbusPort);
+
+        await _repository.SaveSettingsAsync(normalized, cancellationToken);
+        await ReloadAsync(cancellationToken);
+        return Settings;
+    }
+
+    public async Task<ChannelConfig> SaveChannelAsync(ChannelConfig channel, CancellationToken cancellationToken = default)
+    {
+        var saved = await _repository.SaveChannelAsync(channel, cancellationToken);
+        await ReloadAsync(cancellationToken);
+        return saved;
+    }
+
+    public async Task DeleteChannelAsync(int id, CancellationToken cancellationToken = default)
+    {
+        await _repository.DeleteChannelAsync(id, cancellationToken);
+        _state.RemoveChannel(id);
+        await ReloadAsync(cancellationToken);
+    }
+
+    public async Task<ChipConfig> SaveChipAsync(ChipConfig chip, CancellationToken cancellationToken = default)
+    {
+        await _repository.SaveChipAsync(chip, cancellationToken);
+        await ReloadAsync(cancellationToken);
+        return chip;
+    }
+
+    /// <summary>
+    /// Снимок конфигурации для файла экспорта.
+    /// Пути к базе и драйверам не сохраняются: они привязаны к конкретной машине.
+    /// </summary>
+    public async Task<ConfigBundle> ExportAsync(CancellationToken cancellationToken = default)
+    {
+        var settings = (await _repository.GetSettingsAsync(cancellationToken)).Clone();
+        settings.DatabasePath = string.Empty;
+        settings.NodeExecutable = string.Empty;
+        settings.DriverRoot = string.Empty;
+        settings.BridgeScript = string.Empty;
+
+        var chips = await _repository.GetChipsAsync(cancellationToken);
+        var channels = await _repository.GetChannelsAsync(cancellationToken);
+
+        return new ConfigBundle
+        {
+            ExportedAt = DateTimeOffset.UtcNow,
+            DeviceName = settings.DeviceName,
+            Settings = settings,
+            Chips = chips.ToList(),
+            Channels = channels.ToList()
+        };
+    }
+
+    /// <summary>
+    /// Заменяет настройки, чипы и каналы данными из файла.
+    /// Пути к базе, драйверам и node остаются локальными — из файла они не применяются.
+    /// </summary>
+    public async Task<ConfigBundle> ImportAsync(ConfigBundle bundle, CancellationToken cancellationToken = default)
+    {
+        var settings = (bundle.Settings ?? Settings).Clone().Normalize();
+        settings.DatabasePath = _bootstrap.DatabasePath;
+        settings.NodeExecutable = _bootstrap.NodeExecutable;
+        settings.DriverRoot = _bootstrap.DriverRoot;
+        settings.BridgeScript = string.IsNullOrWhiteSpace(_bootstrap.BridgeScript)
+            ? settings.BridgeScript
+            : _bootstrap.BridgeScript;
+
+        var chips = bundle.Chips.Select(chip => chip.Clone()).ToList();
+        var channels = bundle.Channels.Select(channel => channel.Clone().Normalize()).ToList();
+
+        await _repository.ReplaceAllAsync(settings, chips, channels, cancellationToken);
+
+        // Последние измерения удалённых каналов не должны остаться в кэше и Modbus.
+        _state.ClearChannels();
+        await ReloadAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Импорт конфигурации: чипов {ChipCount}, каналов {ChannelCount}, источник {Source}",
+            chips.Count, channels.Count, settings.Source);
+
+        return await ExportAsync(cancellationToken);
+    }
+
+    /// <summary>Пути и номер шины задаются приложением, а не веб-интерфейсом.</summary>
+    private void ApplyInfrastructureOverrides(MeterSettings settings)
+    {
+        settings.DatabasePath = _bootstrap.DatabasePath;
+        settings.NodeExecutable = _bootstrap.NodeExecutable;
+        settings.DriverRoot = _bootstrap.DriverRoot;
+
+        if (!string.IsNullOrWhiteSpace(_bootstrap.BridgeScript))
+            settings.BridgeScript = _bootstrap.BridgeScript;
+    }
+}

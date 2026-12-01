@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/PowerMeter.Tests/PowerMeter.Tests.csproj" />
+  </Folder>
+  <Project Path="PowerMeter.Core/PowerMeter.Core.csproj" />
+  <Project Path="PowerMeter.Hardware/PowerMeter.Hardware.csproj" />
+  <Project Path="PowerMeter.Host/PowerMeter.Host.csproj" />
+  <Project Path="PowerMeter.Storage/PowerMeter.Storage.csproj" />
+</Solution>

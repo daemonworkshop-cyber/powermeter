@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>PowerMeter.Host</RootNamespace>
+    <AssemblyName>PowerMeter.Host</AssemblyName>
+    <UserSecretsId>powermeter-host</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FluentModbus" Version="5.3.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PowerMeter.Core\PowerMeter.Core.csproj" />
+    <ProjectReference Include="..\PowerMeter.Hardware\PowerMeter.Hardware.csproj" />
+    <ProjectReference Include="..\PowerMeter.Storage\PowerMeter.Storage.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GPIO — Измеритель мощности</title>
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+    <h1>Состояние GPIO</h1>
+    <span id="gpio-badge" class="badge">подключение…</span>
+    <nav>
+        <a href="/">Мониторинг</a>
+        <a href="/settings.html">Настройки</a>
+    </nav>
+</header>
+
+<main class="container">
+    <div class="panel">
+        <div class="row-between">
+            <div>
+                <h3>Опрос линий</h3>
+                <span class="hint muted" id="gpio-hint">Чтение через pinctrl, только наблюдение</span>
+            </div>
+            <div class="actions gpio-actions">
+                <label class="muted" for="gpio-interval">Период</label>
+                <select id="gpio-interval">
+                    <option value="100">100 мс</option>
+                    <option value="250" selected>250 мс</option>
+                    <option value="500">500 мс</option>
+                    <option value="1000">1000 мс</option>
+                </select>
+                <button type="button" class="secondary small" id="gpio-toggle">Пауза</button>
+            </div>
+        </div>
+        <div class="gpio-banner error" id="gpio-error" hidden></div>
+    </div>
+
+    <div class="section-title">
+        <h2>Линии измерителя</h2>
+        <span class="hint">Уровень, режим и частота переключений</span>
+    </div>
+    <div class="gpio-grid" id="gpio-known">
+        <div class="empty">Загрузка…</div>
+    </div>
+
+    <div class="section-title">
+        <h2>Все GPIO</h2>
+        <span class="hint" id="gpio-total"></span>
+    </div>
+    <table>
+        <thead>
+        <tr>
+            <th>BCM</th>
+            <th>Режим</th>
+            <th>Уровень</th>
+            <th>Подтяжка</th>
+            <th>Переключений</th>
+            <th>Сейчас, Гц</th>
+            <th>Комментарий</th>
+        </tr>
+        </thead>
+        <tbody id="gpio-body">
+        <tr>
+            <td colspan="7" class="muted">Нет данных</td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+
+<script src="app.js"></script>
+<script src="gpio.js"></script>
+</body>
+</html>

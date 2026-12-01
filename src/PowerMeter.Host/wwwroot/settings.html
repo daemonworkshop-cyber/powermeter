@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Настройки — Измеритель мощности</title>
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+    <h1>Настройки</h1>
+    <nav>
+        <a href="/">Мониторинг</a>
+        <a href="/gpio.html">GPIO</a>
+    </nav>
+</header>
+
+<main class="container">
+    <div class="panel">
+        <h3>Общие параметры</h3>
+        <form id="settings-form">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="deviceName">Имя устройства</label>
+                    <input type="text" id="deviceName" name="deviceName">
+                </div>
+                <div class="field">
+                    <label for="source">Источник измерений</label>
+                    <select id="source" name="source">
+                        <option value="Node">Node-мост (CS5463 / CS5490)</option>
+                        <option value="Simulated">Симулятор (отладка)</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="driver">Драйвер измерителя</label>
+                    <select id="driver" name="driver">
+                        <option value="CS5490">CS5490 — UART (физ. 8/10 = TXD/RXD)</option>
+                        <option value="cs5463">CS5463 — SPI (физ. 19/21/23/24)</option>
+                        <option value="auto">Авто (по пину 22)</option>
+                    </select>
+                    <span class="hint">CS5463: обмен по SPI, а физические 8/10 — линии выбора платы и канала напряжения (не UART). CS5490: обмен по UART на тех же 8/10.</span>
+                </div>
+                <div class="field">
+                    <label for="sampleTime">Время измерения, с</label>
+                    <input type="number" id="sampleTime" name="sampleTime" min="0.1" max="300" step="0.1">
+                </div>
+                <div class="field">
+                    <label for="voltageScale">Множитель напряжения</label>
+                    <input type="number" id="voltageScale" name="voltageScale" min="1" step="1">
+                </div>
+                <div class="field">
+                    <label for="measurementIntervalMs">Пауза между каналами, мс</label>
+                    <input type="number" id="measurementIntervalMs" name="measurementIntervalMs" min="0" max="60000">
+                </div>
+                <div class="field">
+                    <label for="boardPollIntervalMs">Период опроса плат, мс</label>
+                    <input type="number" id="boardPollIntervalMs" name="boardPollIntervalMs" min="50" max="5000">
+                </div>
+                <div class="field">
+                    <label for="firstBoardAddress">Первый адрес I2C (0x20 = 32)</label>
+                    <input type="number" id="firstBoardAddress" name="firstBoardAddress" min="8" max="119">
+                </div>
+                <div class="field">
+                    <label for="chipCount">Количество чипов MCP23017</label>
+                    <input type="number" id="chipCount" name="chipCount" min="1" max="8">
+                </div>
+                <div class="field">
+                    <label for="modbusPort">Порт Modbus TCP</label>
+                    <input type="number" id="modbusPort" name="modbusPort" min="1" max="65535">
+                </div>
+                <div class="field">
+                    <label for="modbusUnitId">Unit id Modbus</label>
+                    <input type="number" id="modbusUnitId" name="modbusUnitId" min="1" max="247">
+                </div>
+            </div>
+
+            <div class="actions">
+                <label class="check"><input type="checkbox" id="i2cEnabled" name="i2cEnabled"> Опрашивать I2C</label>
+                <label class="check"><input type="checkbox" id="modbusEnabled" name="modbusEnabled"> Включить Modbus TCP</label>
+            </div>
+
+            <div class="actions">
+                <button type="submit">Сохранить настройки</button>
+                <span class="muted" id="settings-hint"></span>
+            </div>
+        </form>
+    </div>
+
+    <div class="panel">
+        <h3>Резервная копия конфигурации</h3>
+        <p class="muted" style="margin-top:0">
+            Экспорт сохраняет настройки, чипы и каналы в один JSON-файл.
+            Импорт заменяет текущую конфигурацию целиком; история измерений не удаляется.
+        </p>
+        <div class="actions" style="margin-top:0">
+            <button type="button" id="config-export">Скачать файл</button>
+            <input type="file" id="config-file" accept=".json,application/json">
+        </div>
+        <div class="field" style="margin-top:12px">
+            <label for="config-text">Или вставьте JSON конфигурации</label>
+            <textarea id="config-text" rows="6" placeholder='{"schema": "powermeter.config/1", ...}'></textarea>
+        </div>
+        <div class="actions">
+            <button type="button" class="secondary" id="config-import-text">Применить из текста</button>
+            <span class="muted" id="config-hint"></span>
+        </div>
+    </div>
+
+    <div class="section-title">
+        <h2>Чипы MCP23017</h2>
+        <span class="hint">Направление: отмеченная линия работает на выход</span>
+    </div>
+    <div id="chips"></div>
+
+    <div class="section-title">
+        <h2>Каналы измерения</h2>
+        <button class="secondary small" id="add-channel" type="button">Добавить канал</button>
+    </div>
+    <table>
+        <thead>
+        <tr>
+            <th>Название</th>
+            <th>Плата</th>
+            <th>Канал тока</th>
+            <th>Канал U</th>
+            <th>Коэф. TT</th>
+            <th>Автомат, А</th>
+            <th>Тип</th>
+            <th>Вкл</th>
+            <th></th>
+        </tr>
+        </thead>
+        <tbody id="channels-body">
+        <tr>
+            <td colspan="9" class="muted">Загрузка…</td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+
+<script src="app.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

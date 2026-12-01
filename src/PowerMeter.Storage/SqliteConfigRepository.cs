@@ -1,0 +1,392 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
+using PowerMeter.Core.Abstractions;
+using PowerMeter.Core.Models;
+
+namespace PowerMeter.Storage;
+
+/// <summary>
+/// Конфигурация в SQLite. Настройки хранятся одной JSON-строкой в таблице Settings,
+/// каналы и чипы — отдельными таблицами.
+/// </summary>
+public sealed class SqliteConfigRepository : IConfigRepository
+{
+    private const string SettingsKey = "MeterSettings";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    private readonly string _connectionString;
+    private readonly MeterSettings _defaults;
+
+    public SqliteConfigRepository(string databasePath, MeterSettings defaults)
+    {
+        var fullPath = Path.GetFullPath(databasePath);
+        var directory = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = fullPath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Default,
+            DefaultTimeout = 10,
+            Pooling = true
+        }.ToString();
+
+        _defaults = defaults.Clone().Normalize();
+    }
+
+    public string DatabasePath =>
+        new SqliteConnectionStringBuilder(_connectionString).DataSource!;
+
+    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+
+        await using (var wal = connection.CreateCommand())
+        {
+            wal.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;";
+            await wal.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var ddl = connection.CreateCommand())
+        {
+            ddl.CommandText = SqliteSchema.Ddl;
+            await ddl.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await SeedAsync(connection, cancellationToken);
+    }
+
+    private async Task SeedAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        await using (var settings = connection.CreateCommand())
+        {
+            settings.Transaction = (SqliteTransaction)transaction;
+            settings.CommandText = "INSERT OR IGNORE INTO Settings (Name, Value) VALUES ($name, $value);";
+            settings.Parameters.AddWithValue("$name", SettingsKey);
+            settings.Parameters.AddWithValue("$value", JsonSerializer.Serialize(_defaults, JsonOptions));
+            await settings.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var channels = connection.CreateCommand())
+        {
+            channels.Transaction = (SqliteTransaction)transaction;
+            channels.CommandText = """
+                INSERT INTO Channels (Name, Board, CurrentChannel, VoltageChannel, CtFactor, Breaker, SourceType, Enabled)
+                SELECT 'Канал 1', 0, 0, 0, 40, 0, 0, 1
+                WHERE (SELECT COUNT(*) FROM Channels) = 0;
+                """;
+            await channels.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        for (var address = _defaults.FirstBoardAddress;
+             address < _defaults.FirstBoardAddress + _defaults.ChipCount;
+             address++)
+        {
+            await using var chip = connection.CreateCommand();
+            chip.Transaction = (SqliteTransaction)transaction;
+            chip.CommandText =
+                "INSERT OR IGNORE INTO BoardChips (Address, Enabled) VALUES ($address, 1);";
+            chip.Parameters.AddWithValue("$address", address);
+            await chip.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task<MeterSettings> GetSettingsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Value FROM Settings WHERE Name = $name;";
+        command.Parameters.AddWithValue("$name", SettingsKey);
+
+        var value = await command.ExecuteScalarAsync(cancellationToken) as string;
+        if (string.IsNullOrWhiteSpace(value))
+            return _defaults.Clone().Normalize();
+
+        try
+        {
+            var settings = JsonSerializer.Deserialize<MeterSettings>(value, JsonOptions);
+            return (settings ?? _defaults.Clone()).Normalize();
+        }
+        catch (JsonException)
+        {
+            return _defaults.Clone().Normalize();
+        }
+    }
+
+    public async Task SaveSettingsAsync(MeterSettings settings, CancellationToken cancellationToken = default)
+    {
+        var normalized = settings.Clone().Normalize();
+
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Settings (Name, Value) VALUES ($name, $value)
+            ON CONFLICT(Name) DO UPDATE SET Value = excluded.Value;
+            """;
+        command.Parameters.AddWithValue("$name", SettingsKey);
+        command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(normalized, JsonOptions));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ChannelConfig>> GetChannelsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, Name, Board, CurrentChannel, VoltageChannel, CtFactor, Breaker, SourceType, Enabled
+            FROM Channels ORDER BY Id;
+            """;
+
+        var result = new List<ChannelConfig>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            result.Add(new ChannelConfig
+            {
+                Id = reader.GetInt32(0),
+                Name = reader.GetString(1),
+                Board = reader.GetInt32(2),
+                CurrentChannel = reader.GetInt32(3),
+                VoltageChannel = reader.GetInt32(4),
+                CtFactor = reader.GetDouble(5),
+                Breaker = reader.GetInt32(6),
+                SourceType = reader.GetInt32(7),
+                Enabled = reader.GetInt32(8) != 0
+            });
+        }
+
+        return result;
+    }
+
+    public async Task<ChannelConfig> SaveChannelAsync(ChannelConfig channel, CancellationToken cancellationToken = default)
+    {
+        var normalized = channel.Clone().Normalize();
+
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+
+        if (normalized.Id <= 0)
+        {
+            command.CommandText = """
+                INSERT INTO Channels (Name, Board, CurrentChannel, VoltageChannel, CtFactor, Breaker, SourceType, Enabled)
+                VALUES ($name, $board, $current, $voltage, $ct, $breaker, $source, $enabled);
+                SELECT last_insert_rowid();
+                """;
+        }
+        else
+        {
+            command.CommandText = """
+                INSERT INTO Channels (Id, Name, Board, CurrentChannel, VoltageChannel, CtFactor, Breaker, SourceType, Enabled)
+                VALUES ($id, $name, $board, $current, $voltage, $ct, $breaker, $source, $enabled)
+                ON CONFLICT(Id) DO UPDATE SET
+                    Name = excluded.Name,
+                    Board = excluded.Board,
+                    CurrentChannel = excluded.CurrentChannel,
+                    VoltageChannel = excluded.VoltageChannel,
+                    CtFactor = excluded.CtFactor,
+                    Breaker = excluded.Breaker,
+                    SourceType = excluded.SourceType,
+                    Enabled = excluded.Enabled;
+                SELECT $id;
+                """;
+            command.Parameters.AddWithValue("$id", normalized.Id);
+        }
+
+        command.Parameters.AddWithValue("$name", normalized.Name);
+        command.Parameters.AddWithValue("$board", normalized.Board);
+        command.Parameters.AddWithValue("$current", normalized.CurrentChannel);
+        command.Parameters.AddWithValue("$voltage", normalized.VoltageChannel);
+        command.Parameters.AddWithValue("$ct", normalized.CtFactor);
+        command.Parameters.AddWithValue("$breaker", normalized.Breaker);
+        command.Parameters.AddWithValue("$source", normalized.SourceType);
+        command.Parameters.AddWithValue("$enabled", normalized.Enabled ? 1 : 0);
+
+        var id = Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken));
+        normalized.Id = id;
+        return normalized;
+    }
+
+    public async Task DeleteChannelAsync(int id, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM Channels WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ChipConfig>> GetChipsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Address, Enabled, DirectionMask, InvertMask, OutputState
+            FROM BoardChips ORDER BY Address;
+            """;
+
+        var result = new List<ChipConfig>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            result.Add(new ChipConfig
+            {
+                Address = reader.GetInt32(0),
+                Enabled = reader.GetInt32(1) != 0,
+                DirectionMask = (ushort)reader.GetInt32(2),
+                InvertMask = (ushort)reader.GetInt32(3),
+                OutputState = (ushort)reader.GetInt32(4)
+            });
+        }
+
+        return result;
+    }
+
+    public async Task SaveChipAsync(ChipConfig chip, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO BoardChips (Address, Enabled, DirectionMask, InvertMask, OutputState)
+            VALUES ($address, $enabled, $direction, $invert, $output)
+            ON CONFLICT(Address) DO UPDATE SET
+                Enabled       = excluded.Enabled,
+                DirectionMask = excluded.DirectionMask,
+                InvertMask    = excluded.InvertMask,
+                OutputState   = excluded.OutputState;
+            """;
+        command.Parameters.AddWithValue("$address", chip.Address);
+        command.Parameters.AddWithValue("$enabled", chip.Enabled ? 1 : 0);
+        command.Parameters.AddWithValue("$direction", chip.DirectionMask & 0xFFFF);
+        command.Parameters.AddWithValue("$invert", chip.InvertMask & 0xFFFF);
+        command.Parameters.AddWithValue("$output", chip.OutputState & 0xFFFF);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task SaveChipOutputAsync(int address, ushort outputState, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO BoardChips (Address, OutputState) VALUES ($address, $output)
+            ON CONFLICT(Address) DO UPDATE SET OutputState = excluded.OutputState;
+            """;
+        command.Parameters.AddWithValue("$address", address);
+        command.Parameters.AddWithValue("$output", outputState & 0xFFFF);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task ReplaceAllAsync(
+        MeterSettings settings,
+        IReadOnlyList<ChipConfig> chips,
+        IReadOnlyList<ChannelConfig> channels,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedSettings = settings.Clone().Normalize();
+
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+        await using (var upsert = connection.CreateCommand())
+        {
+            upsert.Transaction = transaction;
+            upsert.CommandText = """
+                INSERT INTO Settings (Name, Value) VALUES ($name, $value)
+                ON CONFLICT(Name) DO UPDATE SET Value = excluded.Value;
+                """;
+            upsert.Parameters.AddWithValue("$name", SettingsKey);
+            upsert.Parameters.AddWithValue("$value", JsonSerializer.Serialize(normalizedSettings, JsonOptions));
+            await upsert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var clear = connection.CreateCommand())
+        {
+            clear.Transaction = transaction;
+            clear.CommandText = "DELETE FROM Channels; DELETE FROM BoardChips;";
+            await clear.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        foreach (var chip in chips)
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO BoardChips (Address, Enabled, DirectionMask, InvertMask, OutputState)
+                VALUES ($address, $enabled, $direction, $invert, $output);
+                """;
+            command.Parameters.AddWithValue("$address", chip.Address);
+            command.Parameters.AddWithValue("$enabled", chip.Enabled ? 1 : 0);
+            command.Parameters.AddWithValue("$direction", chip.DirectionMask & 0xFFFF);
+            command.Parameters.AddWithValue("$invert", chip.InvertMask & 0xFFFF);
+            command.Parameters.AddWithValue("$output", chip.OutputState & 0xFFFF);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        foreach (var source in channels)
+        {
+            var channel = source.Clone().Normalize();
+
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+
+            // Id больше нуля сохраняем явно: измерения в истории ссылаются на номер канала.
+            command.CommandText = channel.Id > 0
+                ? """
+                  INSERT INTO Channels (Id, Name, Board, CurrentChannel, VoltageChannel, CtFactor, Breaker, SourceType, Enabled)
+                  VALUES ($id, $name, $board, $current, $voltage, $ct, $breaker, $source, $enabled);
+                  """
+                : """
+                  INSERT INTO Channels (Name, Board, CurrentChannel, VoltageChannel, CtFactor, Breaker, SourceType, Enabled)
+                  VALUES ($name, $board, $current, $voltage, $ct, $breaker, $source, $enabled);
+                  """;
+
+            if (channel.Id > 0)
+                command.Parameters.AddWithValue("$id", channel.Id);
+
+            command.Parameters.AddWithValue("$name", channel.Name);
+            command.Parameters.AddWithValue("$board", channel.Board);
+            command.Parameters.AddWithValue("$current", channel.CurrentChannel);
+            command.Parameters.AddWithValue("$voltage", channel.VoltageChannel);
+            command.Parameters.AddWithValue("$ct", channel.CtFactor);
+            command.Parameters.AddWithValue("$breaker", channel.Breaker);
+            command.Parameters.AddWithValue("$source", channel.SourceType);
+            command.Parameters.AddWithValue("$enabled", channel.Enabled ? 1 : 0);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task SaveRelayStateAsync(
+        int address,
+        int pin,
+        bool state,
+        DateTimeOffset updatedAt,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Relays (Address, Pin, State, UpdatedAt) VALUES ($address, $pin, $state, $updated)
+            ON CONFLICT(Address, Pin) DO UPDATE SET
+                State = excluded.State,
+                UpdatedAt = excluded.UpdatedAt;
+            """;
+        command.Parameters.AddWithValue("$address", address);
+        command.Parameters.AddWithValue("$pin", pin);
+        command.Parameters.AddWithValue("$state", state ? 1 : 0);
+        command.Parameters.AddWithValue("$updated", updatedAt.ToUnixTimeSeconds());
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+}

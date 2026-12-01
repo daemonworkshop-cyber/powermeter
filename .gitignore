@@ -1,0 +1,37 @@
+# Сборка .NET
+**/bin/
+**/obj/
+artifacts/
+
+# Данные SQLite
+*.db
+*.db-shm
+*.db-wal
+
+# Node
+node_modules/
+
+# Служебные файлы WorkAI
+.workai/
+
+# Пакеты публикации и временные архивы
+*.tar.gz
+*.zip
+
+# Временные диагностические скрипты (не входят в поставку)
+diag-*.sh
+test-combo.sh
+open-test.js
+check-drivers.js
+check-iface.sh
+monitor-ch.sh
+monitor-pins.sh
+pair-test.sh
+pin-link-test.sh
+pin-matrix.sh
+spi-test.js
+uart-test.js
+*-driver.py
+set-driver*.py
+patch-*.py
+mbread*.py

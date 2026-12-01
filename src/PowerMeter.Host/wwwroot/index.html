@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Измеритель мощности</title>
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+    <h1 id="device-name">Измеритель мощности</h1>
+    <span id="source-badge" class="badge">подключение…</span>
+    <nav>
+        <a href="/gpio.html">GPIO</a>
+        <a href="/settings.html">Настройки</a>
+    </nav>
+</header>
+
+<main class="container">
+    <section class="summary">
+        <div class="metric">
+            <div class="label">Каналов</div>
+            <div class="value" id="m-channels">—</div>
+        </div>
+        <div class="metric">
+            <div class="label">Чипы онлайн</div>
+            <div class="value" id="m-chips">—</div>
+        </div>
+        <div class="metric">
+            <div class="label">Записано измерений</div>
+            <div class="value" id="m-samples">—</div>
+        </div>
+        <div class="metric">
+            <div class="label">Ошибок чтения</div>
+            <div class="value" id="m-errors">—</div>
+        </div>
+        <div class="metric">
+            <div class="label">Аптайм</div>
+            <div class="value" id="m-uptime">—</div>
+        </div>
+    </section>
+
+    <div class="section-title">
+        <h2>Платы расширения</h2>
+        <span class="hint" id="boards-hint"></span>
+        <button class="secondary small" id="rescan" type="button">Сканировать шину</button>
+    </div>
+
+    <div class="boards" id="boards">
+        <div class="empty">Загрузка…</div>
+    </div>
+
+    <div class="section-title">
+        <h2>Измерения</h2>
+        <span class="hint">Обновление раз в секунду</span>
+    </div>
+
+    <table>
+        <thead>
+        <tr>
+            <th>Канал</th>
+            <th>Плата / канал</th>
+            <th>Напряжение, В</th>
+            <th>Ток, А</th>
+            <th>P, Вт</th>
+            <th>Q, вар</th>
+            <th>PF</th>
+            <th>Гц</th>
+            <th>Время</th>
+        </tr>
+        </thead>
+        <tbody id="measurements-body">
+        <tr>
+            <td colspan="9" class="muted">Нет данных</td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+
+<script src="app.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

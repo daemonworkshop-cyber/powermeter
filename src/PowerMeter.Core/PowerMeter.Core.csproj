@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PowerMeter.Core</RootNamespace>
+    <AssemblyName>PowerMeter.Core</AssemblyName>
+  </PropertyGroup>
+</Project>

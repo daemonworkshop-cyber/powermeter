@@ -1,0 +1,32 @@
+[Unit]
+Description=PowerMeter — измеритель мощности с Modbus TCP и платами MCP23017
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/powermeter
+ExecStart=/opt/powermeter/PowerMeter.Host
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=20
+
+# Пользователь должен входить в группы i2c, gpio, spi и dialout.
+User=powermeter
+Group=powermeter
+
+# Порт Modbus 502 находится в привилегированном диапазоне.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://0.0.0.0:8080
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=DOTNET_NOLOGO=1
+
+# Драйверы PiPowerMeter лежат рядом с приложением.
+Environment=Meter__DriverRoot=/opt/powermeter/PiPowerMeter-master
+
+[Install]
+WantedBy=multi-user.target
