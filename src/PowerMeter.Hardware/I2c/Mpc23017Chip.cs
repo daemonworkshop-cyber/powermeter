@@ -53,8 +53,62 @@ public sealed class Mpc23017Chip
         WritePair(RegisterOlatA, outputs);
     }
 
-    /// <summary>Читает 16 линий: порт A в младшем байте, порт B в старшем.</summary>
-    public ushort ReadInputs()
+    /// <summary>
+    /// Сколько раз подряд читать линии для подтверждения. Импульсы наводки длятся
+    /// до ~14 мс, поэтому окно из девяти отсчётов через 4 мс (около 32 мс) их
+    /// перекрывает: импульс занимает меньше половины отсчётов, и большинство
+    /// по каждому биту остаётся верным.
+    /// </summary>
+    public const int ConfirmReads = 9;
+
+    /// <summary>Пауза между подтверждающими отсчётами, мс.</summary>
+    public const int ConfirmGapMs = 4;
+
+    /// <summary>Читает 16 линий с подтверждением (см. <see cref="TryReadInputs"/>).</summary>
+    public ushort ReadInputs() => ReadInputs(ConfirmReads, ConfirmGapMs);
+
+    /// <summary>
+    /// Читает линии несколько раз и возвращает побитовое большинство.
+    /// Нужен для диагностики: показывает «сырое» значение даже при помехе.
+    /// </summary>
+    public ushort ReadInputs(int samples, int gapMs)
+    {
+        if (samples <= 1)
+            return ReadOnce();
+
+        Span<ushort> values = stackalloc ushort[samples];
+        ReadSamples(values, gapMs);
+
+        var threshold = samples / 2 + 1;
+        ushort result = 0;
+        for (var bit = 0; bit < 16; bit++)
+        {
+            var ones = 0;
+            for (var index = 0; index < samples; index++)
+            {
+                if (((values[index] >> bit) & 1) != 0)
+                    ones++;
+            }
+
+            if (ones >= threshold)
+                result |= (ushort)(1 << bit);
+        }
+
+        return result;
+    }
+
+    private void ReadSamples(Span<ushort> values, int gapMs)
+    {
+        for (var index = 0; index < values.Length; index++)
+        {
+            if (index > 0 && gapMs > 0)
+                Thread.Sleep(gapMs);
+
+            values[index] = ReadOnce();
+        }
+    }
+
+    private ushort ReadOnce()
     {
         var buffer = _bus.WriteRead(Address, new[] { RegisterGpioA }, 2);
         return (ushort)(buffer[0] | (buffer[1] << 8));

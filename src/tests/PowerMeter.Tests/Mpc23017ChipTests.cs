@@ -220,6 +220,87 @@ public sealed class BoardServiceTests
     }
 
     [Fact]
+    public void ReadInputs_RejectsShortGlitchSeenBySingleSample()
+    {
+        var bus = new FakeI2cBus();
+        var chip = new Mpc23017Chip(bus, 0x20);
+
+        // Наводка попала только в первый отсчёт из трёх — большинство её отбрасывает.
+        bus.GpioReadSequence = new Queue<(byte, byte)>(new[]
+        {
+            ((byte)0xFF, (byte)0xFF),
+            ((byte)0x05, (byte)0x00),
+            ((byte)0x05, (byte)0x00)
+        });
+
+        Assert.Equal(0x0005, chip.ReadInputs(samples: 3, gapMs: 0));
+    }
+
+    [Fact]
+    public void ReadInputs_AcceptsStateConfirmedByMajority()
+    {
+        var bus = new FakeI2cBus();
+        var chip = new Mpc23017Chip(bus, 0x20);
+
+        bus.GpioReadSequence = new Queue<(byte, byte)>(new[]
+        {
+            ((byte)0x0A, (byte)0x00),
+            ((byte)0x0A, (byte)0x00),
+            ((byte)0x0A, (byte)0x00)
+        });
+
+        Assert.Equal(0x000A, chip.ReadInputs(samples: 3, gapMs: 0));
+    }
+
+    [Fact]
+    public void ReadInputs_SingleSampleReturnsRawValue()
+    {
+        var bus = new FakeI2cBus();
+        var chip = new Mpc23017Chip(bus, 0x20);
+
+        // Без подтверждения видно «сырое» значение — так проверяется сам датчик.
+        bus.GpioReadSequence = new Queue<(byte, byte)>(new[] { ((byte)0xFF, (byte)0xFF) });
+
+        Assert.Equal(0xFFFF, chip.ReadInputs(samples: 1, gapMs: 0));
+    }
+
+    [Fact]
+    public void Poll_RejectsNoiseInsideConfirmationWindow()
+    {
+        var bus = new FakeI2cBus();
+        bus.SetRegister(0x20, Mpc23017Chip.RegisterGpioA, 0x05);
+
+        using var service = new BoardService(bus, NullLogger<BoardService>.Instance);
+        service.ApplyConfiguration(
+            new[] { new ChipConfig { Address = 0x20, Enabled = true } },
+            0x20,
+            1,
+            enabled: true,
+            debounceSamples: 1,
+            debounceMs: 0);
+
+        Assert.Equal(0x05, Assert.Single(service.Poll()).Inputs);
+
+        // Помеха занимает 4 отсчёта из 9 — большинство по каждому биту остаётся верным.
+        bus.GpioReadSequence = new Queue<(byte, byte)>(new[]
+        {
+            ((byte)0x05, (byte)0x00),
+            ((byte)0xFF, (byte)0xFF),
+            ((byte)0xFF, (byte)0xFF),
+            ((byte)0x05, (byte)0x00),
+            ((byte)0xFF, (byte)0xFF),
+            ((byte)0x05, (byte)0x00),
+            ((byte)0xFF, (byte)0xFF),
+            ((byte)0x05, (byte)0x00),
+            ((byte)0x05, (byte)0x00)
+        });
+
+        var snapshot = Assert.Single(service.Poll());
+        Assert.True(snapshot.Online);
+        Assert.Equal(0x05, snapshot.Inputs);
+    }
+
+    [Fact]
     public void TryMapCoil_PacksSixteenLinesPerChip()
     {
         Assert.True(BoardService.TryMapCoil(17, out var chipIndex, out var pin));

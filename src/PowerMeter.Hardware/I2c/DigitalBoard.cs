@@ -64,8 +64,9 @@ public sealed class DigitalBoard : IDigitalBoard
                 chip.ResetInputs(keepState: true);
             }
 
-            // Антидребезг применяется только к входным линиям: выходы публикуются сразу,
-            // иначе подтверждение переключения реле запаздывало бы на окно фильтра.
+            // Чтение подтверждается несколькими отсчётами с побитовым большинством:
+            // короткие импульсы наводки (до ~14 мс) занимают меньше половины окна
+            // и не меняют результат. Дальше значение проходит фильтр по времени.
             var debounceMask = (ushort)(~chip.Config.EffectiveDirectionMask & 0xFFFF);
             chip.Inputs = chip.Debouncer.Filter(chip.Chip.ReadInputs(), debounceMask);
             chip.Outputs = chip.Config.OutputState;

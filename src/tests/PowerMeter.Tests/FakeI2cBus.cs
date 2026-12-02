@@ -9,6 +9,12 @@ internal sealed class FakeI2cBus : II2cBus
 
     public bool FailAll { get; set; }
 
+    /// <summary>
+    /// Очередь подменённых значений портов A/B для регистра GPIO (0x12).
+    /// Позволяет смоделировать импульс наводки: чтения берут значения по порядку.
+    /// </summary>
+    public Queue<(byte A, byte B)>? GpioReadSequence { get; set; }
+
     public void Write(int address, byte[] data)
     {
         EnsureAvailable(address);
@@ -26,6 +32,15 @@ internal sealed class FakeI2cBus : II2cBus
         var registers = GetOrCreate(address);
         var start = write.Length > 0 ? write[0] : (byte)0;
         var result = new byte[readLength];
+
+        // Смоделированный импульс наводки: отдаём заранее заданную пару A/B.
+        if (readLength == 2 && start == 0x12 && GpioReadSequence is { Count: > 0 })
+        {
+            var (a, b) = GpioReadSequence.Dequeue();
+            result[0] = a;
+            result[1] = b;
+            return result;
+        }
 
         for (var index = 0; index < readLength; index++)
         {
