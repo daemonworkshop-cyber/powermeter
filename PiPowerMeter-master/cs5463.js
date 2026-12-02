@@ -14,9 +14,17 @@ var CalculatedFrequencies = [];
 
 // ВАЖНО: нумерация пинов — wiringPi (не физическая и не BCM).
 // Нативный модуль при инициализации вызывает wiringPiSetup(), поэтому
-// номера трактуются как wiringPi: 0 → BCM17, 1 → BCM18, 8 → BCM2 (SDA),
-// 9 → BCM3 (SCL), 15 → BCM14 (TXD), 16 → BCM15 (RXD).
+// номера трактуются как wiringPi: 0 → BCM17, 1 → BCM18, 15 → BCM14 (TXD),
+// 16 → BCM15 (RXD), 21 → BCM5, 22 → BCM6.
 // Карта взята из рабочей сборки (/home/pi/app/reader.js) — проверена на железе.
+//
+// СВАП I2C (решение от 02.12.2026): шина I2C возвращена на штатные физ. 3/5
+// (BCM2/BCM3, i2c1), а два сигнала, которые её занимали, перенесены на
+// физические 29 и 31:
+//   disable: было wiringPi 8 (BCM2, SDA, физ. 3) → стало 21 (BCM5, физ. 29)
+//   board2:  было wiringPi 9 (BCM3, SCL, физ. 5) → стало 22 (BCM6, физ. 31)
+// board1 (wiringPi 15 = BCM14 = физ. 8, TxD) остаётся: UART не используется,
+// с I2C он не конфликтует.
 var InputPins = {
     isr: 5          // wiringPi 5 = BCM24 (физ. 18) — INT от CS5463
 };
@@ -28,10 +36,10 @@ var OutputPins = {
     channel3: 3,     // wiringPi 3  = BCM22 (физ. 15)
     board0: 4,       // wiringPi 4  = BCM23 (физ. 16)
     board1: 15,      // wiringPi 15 = BCM14 (физ. 8, TxD)
-    board2: 9,       // wiringPi 9  = BCM3  (физ. 5, SCL)
+    board2: 22,      // wiringPi 22 = BCM6  (физ. 31)
     voltage0: 7,     // wiringPi 7  = BCM4  (физ. 7)
     voltage1: 16,    // wiringPi 16 = BCM15 (физ. 10, RxD)
-    disable: 8,      // wiringPi 8  = BCM2  (физ. 3, SDA)
+    disable: 21,     // wiringPi 21 = BCM5  (физ. 29)
     reset: 6         // wiringPi 6  = BCM25 (физ. 22)
 };
 

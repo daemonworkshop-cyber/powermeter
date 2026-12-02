@@ -39,3 +39,5 @@ uart-test.js
 set-driver*.py
 patch-*.py
 mbread*.py
+check-v.py
+mon-ch.sh

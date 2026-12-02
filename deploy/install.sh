@@ -21,8 +21,9 @@ fi
 sudo usermod -aG i2c,gpio,spi,dialout powermeter
 sudo chown -R powermeter:powermeter "$APP_DIR"
 
-# Шина I2C на физических пинах 27/28 (i2c_vc). Нужна, если платы расширения
-# перенесены туда, чтобы освободить 3/5 под драйвер измерителя.
+# Шина I2C на штатных физических пинах 3/5 (BCM2/BCM3, i2c1). Драйвер
+# измерителя сюда больше не посягает: его disable и board2 перенесены на
+# физ. 29/31 (BCM5/BCM6).
 NEEDS_REBOOT=0
 CONFIG_FILE=""
 for candidate in /boot/firmware/config.txt /boot/config.txt; do
@@ -33,15 +34,15 @@ for candidate in /boot/firmware/config.txt /boot/config.txt; do
 done
 
 if [ -n "$CONFIG_FILE" ]; then
-    if grep -qE '^[[:space:]]*dtparam=i2c_vc=on' "$CONFIG_FILE"; then
-        echo "i2c_vc уже включён в $CONFIG_FILE"
+    if grep -qE '^[[:space:]]*dtparam=i2c_arm=on' "$CONFIG_FILE"; then
+        echo "i2c_arm уже включён в $CONFIG_FILE"
     else
-        echo "Включаю i2c_vc (I2C на физ. 27/28) в $CONFIG_FILE"
-        echo 'dtparam=i2c_vc=on' | sudo tee -a "$CONFIG_FILE" >/dev/null
+        echo "Включаю i2c_arm (I2C на физ. 3/5) в $CONFIG_FILE"
+        echo 'dtparam=i2c_arm=on' | sudo tee -a "$CONFIG_FILE" >/dev/null
         NEEDS_REBOOT=1
     fi
 else
-    echo "Не найден config.txt — включите i2c_vc вручную (raspi-config)." >&2
+    echo "Не найден config.txt — включите I2C вручную (raspi-config)." >&2
 fi
 
 # Нативный модуль cs5463 из npm вызывает wiringPiSetupPhys (физическая
@@ -76,6 +77,6 @@ echo "Логи: journalctl -u $SERVICE_NAME -f"
 
 if [ "$NEEDS_REBOOT" -eq 1 ]; then
     echo
-    echo "ТРЕБУЕТСЯ ПЕРЕЗАГРУЗКА: включён i2c_vc, до неё шина на пинах 27/28 недоступна."
+    echo "ТРЕБУЕТСЯ ПЕРЕЗАГРУЗКА: включён i2c_arm, до неё шина на пинах 3/5 недоступна."
     echo "После перезагрузки проверьте: i2cdetect -l"
 fi
