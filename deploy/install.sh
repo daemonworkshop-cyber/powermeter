@@ -34,11 +34,13 @@ for candidate in /boot/firmware/config.txt /boot/config.txt; do
 done
 
 if [ -n "$CONFIG_FILE" ]; then
-    if grep -qE '^[[:space:]]*dtparam=i2c_arm=on' "$CONFIG_FILE"; then
-        echo "i2c_arm уже включён в $CONFIG_FILE"
+    # Платы реле перепаяны на физ. 27/28 — это I2C0 (i2c_vc), отдельный
+    # контроллер bcm2835. На этом ядре он виден как /dev/i2c-11.
+    if grep -qE '^[[:space:]]*dtparam=i2c_vc=on' "$CONFIG_FILE"; then
+        echo "i2c_vc уже включён в $CONFIG_FILE"
     else
-        echo "Включаю i2c_arm (I2C на физ. 3/5) в $CONFIG_FILE"
-        echo 'dtparam=i2c_arm=on' | sudo tee -a "$CONFIG_FILE" >/dev/null
+        echo "Включаю i2c_vc (I2C на физ. 27/28) в $CONFIG_FILE"
+        echo 'dtparam=i2c_vc=on' | sudo tee -a "$CONFIG_FILE" >/dev/null
         NEEDS_REBOOT=1
     fi
 else
@@ -77,6 +79,6 @@ echo "Логи: journalctl -u $SERVICE_NAME -f"
 
 if [ "$NEEDS_REBOOT" -eq 1 ]; then
     echo
-    echo "ТРЕБУЕТСЯ ПЕРЕЗАГРУЗКА: включён i2c_arm, до неё шина на пинах 3/5 недоступна."
-    echo "После перезагрузки проверьте: i2cdetect -l"
+    echo "ТРЕБУЕТСЯ ПЕРЕЗАГРУЗКА: включён i2c_vc, до неё шина на пинах 27/28 недоступна."
+    echo "После перезагрузки проверьте: i2cdetect -l | grep i2c_vc"
 fi

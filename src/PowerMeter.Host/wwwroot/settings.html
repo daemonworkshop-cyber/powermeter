@@ -74,7 +74,7 @@
                 <div class="field">
                     <label for="i2cBusId">Номер шины I2C (-1 = автоопределение)</label>
                     <input type="number" id="i2cBusId" name="i2cBusId" min="-1" max="20">
-                    <span class="hint">Авто: перебрать доступные шины и выбрать ту, где отвечает плата. Платы реле подключены к штатной шине на физ. 3/5 — это обычно шина 1. Список шин: «i2cdetect -l». Применяется после перезапуска службы.</span>
+                    <span class="hint">Авто: перебрать доступные шины и выбрать ту, где отвечает плата. Платы реле подключены к физическим 27/28 — это I2C0 (i2c_vc), на Raspberry Pi OS обычно шина 11. Список шин: «i2cdetect -l». Применяется после перезапуска службы.</span>
                 </div>
                 <div class="field">
                     <label for="modbusPort">Порт Modbus TCP</label>

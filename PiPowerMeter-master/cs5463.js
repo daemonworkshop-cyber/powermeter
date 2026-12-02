@@ -18,13 +18,19 @@ var CalculatedFrequencies = [];
 // 16 → BCM15 (RXD), 21 → BCM5, 22 → BCM6.
 // Карта взята из рабочей сборки (/home/pi/app/reader.js) — проверена на железе.
 //
-// СВАП I2C (решение от 02.12.2026): шина I2C возвращена на штатные физ. 3/5
-// (BCM2/BCM3, i2c1), а два сигнала, которые её занимали, перенесены на
-// физические 29 и 31:
-//   disable: было wiringPi 8 (BCM2, SDA, физ. 3) → стало 21 (BCM5, физ. 29)
-//   board2:  было wiringPi 9 (BCM3, SCL, физ. 5) → стало 22 (BCM6, физ. 31)
-// board1 (wiringPi 15 = BCM14 = физ. 8, TxD) остаётся: UART не используется,
-// с I2C он не конфликтует.
+// РАСКЛАДКА (решение от 02.12.2026, вариант B).
+//
+// Платы реле перепаяны на свободные пины 27/28 — это шина I2C0 (i2c_vc),
+// отдельный контроллер bcm2835, который на этом ядре виден как /dev/i2c-11.
+// Освободившиеся физ. 3/5 (BCM2/BCM3) снова отданы измерителю под disable
+// и board2, поэтому карта CS5463 остаётся заводской (как в рабочей сборке):
+//
+//   disable: wiringPi 8  = BCM2 = SDA1 (физ. 3)
+//   board2:  wiringPi 9  = BCM3 = SCL1 (физ. 5)
+//
+// Конфликта нет, потому что I2C физически живёт на 27/28 и эти линии драйвер
+// не трогает. board1 (wiringPi 15 = BCM14 = физ. 8, TxD) остаётся: UART не
+// используется.
 var InputPins = {
     isr: 5          // wiringPi 5 = BCM24 (физ. 18) — INT от CS5463
 };
@@ -36,10 +42,10 @@ var OutputPins = {
     channel3: 3,     // wiringPi 3  = BCM22 (физ. 15)
     board0: 4,       // wiringPi 4  = BCM23 (физ. 16)
     board1: 15,      // wiringPi 15 = BCM14 (физ. 8, TxD)
-    board2: 22,      // wiringPi 22 = BCM6  (физ. 31)
+    board2: 9,       // wiringPi 9  = BCM3  (физ. 5, SCL1 — свободна под измеритель)
     voltage0: 7,     // wiringPi 7  = BCM4  (физ. 7)
     voltage1: 16,    // wiringPi 16 = BCM15 (физ. 10, RxD)
-    disable: 21,     // wiringPi 21 = BCM5  (физ. 29)
+    disable: 8,      // wiringPi 8  = BCM2  (физ. 3, SDA1 — свободна под измеритель)
     reset: 6         // wiringPi 6  = BCM25 (физ. 22)
 };
 
