@@ -36,7 +36,7 @@ public sealed class Mpc23017Chip
     /// </summary>
     public void Initialize(ChipConfig config)
     {
-        var iodir = (ushort)(~config.DirectionMask & 0xFFFF);
+        var iodir = (ushort)(~config.EffectiveDirectionMask & 0xFFFF);
 
         WritePair(RegisterIodirA, iodir);
 
@@ -46,7 +46,11 @@ public sealed class Mpc23017Chip
         // Регистр нужно сбросить явно — чип помнит прежнее значение до снятия питания.
         WritePair(RegisterGppuA, 0);
         WritePair(RegisterIpolA, config.InvertMask);
-        WritePair(RegisterOlatA, config.OutputState);
+
+        // В режиме «только чтение» выходы не используются: держим защёлку в нуле,
+        // чтобы при случайном переводе линии в выход не поднять её высоко.
+        var outputs = config.Mode == GpioChipMode.Input ? (ushort)0 : config.OutputState;
+        WritePair(RegisterOlatA, outputs);
     }
 
     /// <summary>Читает 16 линий: порт A в младшем байте, порт B в старшем.</summary>

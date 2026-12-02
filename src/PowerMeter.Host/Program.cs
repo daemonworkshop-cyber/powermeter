@@ -20,6 +20,11 @@ builder.WebHost.UseUrls(builder.Configuration["Web:Urls"] ?? "http://0.0.0.0:808
 
 builder.Services.AddSingleton<MeterState>();
 
+// Журнал предупреждений и ошибок для страницы /logs.html.
+var errorLogStore = new PowerMeter.Core.Diagnostics.ErrorLogStore();
+builder.Services.AddSingleton(errorLogStore);
+builder.Logging.AddProvider(new ErrorLogLoggerProvider(errorLogStore));
+
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -30,7 +35,9 @@ builder.Services.AddSingleton<IConfigRepository>(sp => sp.GetRequiredService<Sql
 builder.Services.AddSingleton<IMeasurementRepository>(_ => new SqliteMeasurementRepository(bootstrap.DatabasePath));
 builder.Services.AddSingleton<IPublisher, NullPublisher>();
 
-builder.Services.AddSingleton<II2cBus>(_ => new SystemDeviceI2cBus(bootstrap.I2cBusId));
+builder.Services.AddSingleton<II2cBus>(sp => CreateI2cBus(
+    bootstrap,
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("PowerMeter.Hardware.I2c")));
 builder.Services.AddSingleton<BoardService>();
 
 builder.Services.AddSingleton<NodeMeasurementSource>();
@@ -65,5 +72,42 @@ app.MapMeasurementEndpoints();
 app.MapSettingsEndpoints();
 app.MapConfigEndpoints();
 app.MapDiagnosticsEndpoints();
+app.MapLogEndpoints();
 
 app.Run();
+
+/// <summary>
+/// Выбирает шину I2C: явный номер из настроек либо автоопределение по ответу
+/// платы расширения. Авто нужно потому, что одна и та же физическая шина
+/// (i2c_vc на пинах 27/28) на разных ядрах нумеруется по-разному.
+/// </summary>
+static II2cBus CreateI2cBus(MeterSettings settings, ILogger logger)
+{
+    var available = SystemDeviceI2cBus.ListBuses();
+    var availableText = available.Count == 0 ? "нет" : string.Join(", ", available);
+
+    if (settings.I2cBusId >= 0)
+    {
+        logger.LogInformation(
+            "I2C: шина {BusId} задана в настройках; доступны: {Available}",
+            settings.I2cBusId, availableText);
+        return new SystemDeviceI2cBus(settings.I2cBusId);
+    }
+
+    var found = SystemDeviceI2cBus.FindBus(settings.FirstBoardAddress, available);
+
+    if (found is { } busId)
+    {
+        logger.LogInformation(
+            "I2C: автоопределение выбрало шину {BusId} (устройство 0x{Address:X2} отвечает); доступны: {Available}",
+            busId, settings.FirstBoardAddress, availableText);
+        return new SystemDeviceI2cBus(busId);
+    }
+
+    var fallback = available.Count > 0 ? available[0] : 1;
+    logger.LogWarning(
+        "I2C: автоопределение не нашло шину с устройством 0x{Address:X2}; доступны: {Available}. " +
+        "Использую шину {BusId}, платы будут offline до восстановления связи.",
+        settings.FirstBoardAddress, availableText, fallback);
+    return new SystemDeviceI2cBus(fallback);
+}

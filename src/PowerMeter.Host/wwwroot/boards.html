@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Платы расширения — Измеритель мощности</title>
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+    <h1 id="device-name">Платы расширения</h1>
+    <span id="source-badge" class="badge">подключение…</span>
+    <nav>
+        <a href="/">Измерения</a>
+        <a href="/gpio.html">GPIO</a>
+        <a href="/logs.html">Журнал</a>
+        <a href="/settings.html">Настройки</a>
+    </nav>
+</header>
+
+<main class="container">
+    <section class="summary">
+        <div class="metric">
+            <div class="label">Чипы онлайн</div>
+            <div class="value" id="m-chips">—</div>
+        </div>
+        <div class="metric">
+            <div class="label">Период опроса</div>
+            <div class="value" id="m-poll">—</div>
+        </div>
+        <div class="metric">
+            <div class="label">Состояние источника</div>
+            <div class="value" id="m-source">—</div>
+        </div>
+    </section>
+
+    <div class="section-title">
+        <h2>Платы и линии</h2>
+        <span class="hint" id="boards-hint"></span>
+        <button class="secondary small" id="rescan" type="button">Сканировать шину</button>
+    </div>
+
+    <div class="boards" id="boards">
+        <div class="empty">Загрузка…</div>
+    </div>
+
+    <p class="hint">
+        Выходы переключаются нажатием на линию. Подписи линий задаются в
+        <a href="/settings.html">настройках</a>, режим платы (управление или только чтение) — там же.
+    </p>
+</main>
+
+<script src="app.js"></script>
+<script src="boards.js"></script>
+</body>
+</html>

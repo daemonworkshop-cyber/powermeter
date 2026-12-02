@@ -18,6 +18,57 @@ public sealed class SystemDeviceI2cBus : II2cBus, IDisposable
         _busId = busId;
     }
 
+    /// <summary>Номер используемой шины (/dev/i2c-N).</summary>
+    public int BusId => _busId;
+
+    /// <summary>
+    /// Шины, которые реально есть в системе (/dev/i2c-N). На машинах без Linux-шины
+    /// метод возвращает пустой список — вызывающий код решает, что делать дальше.
+    /// </summary>
+    public static IReadOnlyList<int> ListBuses()
+    {
+        var result = new List<int>();
+
+        try
+        {
+            if (!Directory.Exists("/dev"))
+                return result;
+
+            foreach (var path in Directory.EnumerateFiles("/dev", "i2c-*"))
+            {
+                var name = Path.GetFileName(path);
+                if (!name.StartsWith("i2c-", StringComparison.Ordinal))
+                    continue;
+
+                if (int.TryParse(name.AsSpan(4), out var id) && id is >= 0 and <= 20)
+                    result.Add(id);
+            }
+        }
+        catch
+        {
+            // Нет доступа к /dev или шина не поддерживается платформой.
+        }
+
+        result.Sort();
+        return result;
+    }
+
+    /// <summary>
+    /// Ищет шину, на которой отвечает устройство по адресу <paramref name="address"/>.
+    /// Возвращает <c>null</c>, если ни одна шина не ответила.
+    /// </summary>
+    public static int? FindBus(int address, IReadOnlyList<int>? buses = null)
+    {
+        foreach (var busId in buses ?? ListBuses())
+        {
+            using var bus = new SystemDeviceI2cBus(busId);
+            if (bus.Probe(address))
+                return busId;
+        }
+
+        return null;
+    }
+
     public void Write(int address, byte[] data)
     {
         GetDevice(address).Write(data);

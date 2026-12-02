@@ -14,6 +14,7 @@ public sealed class MeterSettingsTests
             FirstBoardAddress = 0x20,
             I2cBusId = 99,
             BoardPollIntervalMs = 1,
+            InputDebounceSamples = 0,
             MeasurementIntervalMs = -5,
             ModbusPort = 0,
             ModbusUnitId = 0,
@@ -26,8 +27,9 @@ public sealed class MeterSettingsTests
 
         Assert.InRange(normalized.ChipCount, 1, 8);
         Assert.InRange(normalized.FirstBoardAddress + normalized.ChipCount, 0x08, 0x78);
-        Assert.Equal(8, normalized.I2cBusId);
-        Assert.Equal(50, normalized.BoardPollIntervalMs);
+        Assert.Equal(20, normalized.I2cBusId);
+        Assert.Equal(100, normalized.BoardPollIntervalMs);
+        Assert.Equal(1, normalized.InputDebounceSamples);
         Assert.Equal(0, normalized.MeasurementIntervalMs);
         Assert.Equal(1, normalized.ModbusPort);
         Assert.Equal(1, normalized.ModbusUnitId);
@@ -73,5 +75,36 @@ public sealed class MeterSettingsTests
     public void Driver_DefaultsToCs5490()
     {
         Assert.Equal(DriverNames.Cs5490, new MeterSettings().Driver);
+    }
+
+    [Fact]
+    public void BoardPolling_DefaultsToHalfSecondWithDebounce()
+    {
+        var settings = new MeterSettings();
+
+        Assert.Equal(500, settings.BoardPollIntervalMs);
+        Assert.Equal(2, settings.InputDebounceSamples);
+    }
+
+    [Fact]
+    public void I2cBus_DefaultsToAutoDetect()
+    {
+        Assert.Equal(-1, new MeterSettings().I2cBusId);
+    }
+
+    [Theory]
+    [InlineData(-1, -1)]
+    [InlineData(-5, -1)]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(11, 11)]
+    [InlineData(20, 20)]
+    [InlineData(21, 20)]
+    [InlineData(99, 20)]
+    public void I2cBus_IsClampedToAutoOrExistingRange(int value, int expected)
+    {
+        var settings = new MeterSettings { I2cBusId = value };
+
+        Assert.Equal(expected, settings.Normalize().I2cBusId);
     }
 }

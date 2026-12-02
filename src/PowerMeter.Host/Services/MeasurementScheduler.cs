@@ -61,6 +61,7 @@ public sealed class MeasurementScheduler : BackgroundService
                 var channels = _configuration.Channels.Where(channel => channel.Enabled).ToArray();
                 if (channels.Length == 0)
                 {
+                    _state.ClearProbe();
                     await Task.Delay(1000, stoppingToken);
                     continue;
                 }
@@ -77,7 +78,9 @@ public sealed class MeasurementScheduler : BackgroundService
                 var channel = channels[_cursor % channels.Length];
                 _cursor++;
 
+                _state.BeginProbe(channel);
                 var sample = await source.ReadAsync(channel, stoppingToken);
+                _state.CompleteProbe(sample is not null);
                 _state.SetSourceHealth(source.Health);
 
                 if (sample is null)

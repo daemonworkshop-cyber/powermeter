@@ -31,7 +31,16 @@ public sealed record ChipSnapshot(
     ushort DirectionMask,
     ushort InvertMask,
     string? LastError,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    GpioChipMode Mode = GpioChipMode.Output,
+    IReadOnlyList<string>? LineLabels = null)
+{
+    /// <summary>Подпись линии или пустая строка, если она не задана.</summary>
+    public string GetLabel(int pin) =>
+        LineLabels is not null && pin >= 0 && pin < LineLabels.Count
+            ? LineLabels[pin]
+            : string.Empty;
+}
 
 /// <summary>Плата = два чипа по 16 линий (32 линии).</summary>
 public sealed record BoardSnapshot(

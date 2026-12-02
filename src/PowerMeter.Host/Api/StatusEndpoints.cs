@@ -1,4 +1,5 @@
 using PowerMeter.Core.Abstractions;
+using PowerMeter.Core.Models;
 using PowerMeter.Core.State;
 using PowerMeter.Hardware.I2c;
 using PowerMeter.Host.Services;
@@ -8,9 +9,11 @@ namespace PowerMeter.Host.Api;
 
 public sealed record ChipUpdateRequest(
     bool? Enabled,
+    GpioChipMode? Mode,
     ushort? DirectionMask,
     ushort? InvertMask,
-    ushort? OutputState);
+    ushort? OutputState,
+    string[]? LineLabels);
 
 public static class StatusEndpoints
 {
@@ -26,7 +29,7 @@ public static class StatusEndpoints
             {
                 status = state.SourceHealth.State == Core.Models.MeasurementSourceState.Failed ? "degraded" : "ok",
                 deviceName = settings.DeviceName,
-                uptimeSeconds = (long)(DateTimeOffset.UtcNow - state.StartedAt).TotalSeconds,
+                uptimeSeconds = (long)state.Uptime.TotalSeconds,
                 source = new
                 {
                     name = state.SourceHealth.Name,
@@ -39,21 +42,49 @@ public static class StatusEndpoints
                 chipsOnline = state.OnlineChips,
                 chipsTotal = settings.ChipCount,
                 channels = configuration.Channels.Count(static channel => channel.Enabled),
-                database = repository.DatabasePath
+                database = repository.DatabasePath,
+                activeChannel = state.GetProbe()
             });
         });
+
+        // Маячок текущего опроса: отдельный endpoint, чтобы страница могла обновлять
+        // его чаще общего health (чтение канала занимает секунды, и «застывший»
+        // индикатор не отличить от зависшего опроса).
+        app.MapGet("/api/probe", (MeterState state) => Results.Ok(state.GetProbe()));
 
         app.MapGet("/api/boards", (MeterState state, MeterConfiguration configuration) =>
         {
             var settings = configuration.Settings;
+
+            // Настройки линий берём из конфигурации, а не из снимка опроса: снимок
+            // обновляется раз в период опроса (а при offline-чипе не обновляется вовсе),
+            // поэтому правку режима и подписей пользователь иначе ждал бы напрасно.
+            var configsByAddress = configuration.Chips
+                .GroupBy(chip => chip.Address)
+                .ToDictionary(group => group.Key, group => group.Last());
+
+            var chips = state.Chips
+                .Select(chip => configsByAddress.TryGetValue(chip.Address, out var config)
+                    ? chip with
+                    {
+                        Enabled = config.Enabled,
+                        Mode = config.Mode,
+                        DirectionMask = config.DirectionMask,
+                        InvertMask = config.InvertMask,
+                        LineLabels = config.LineLabels
+                    }
+                    : chip)
+                .ToArray();
+
             return Results.Ok(new
             {
-                chips = state.Chips,
+                chips,
                 boards = state.GetBoards(),
                 i2cEnabled = settings.I2cEnabled,
                 firstBoardAddress = settings.FirstBoardAddress,
                 chipCount = settings.ChipCount,
-                pollIntervalMs = settings.BoardPollIntervalMs
+                pollIntervalMs = settings.BoardPollIntervalMs,
+                debounceSamples = settings.InputDebounceSamples
             });
         });
 
@@ -84,6 +115,9 @@ public static class StatusEndpoints
         if (request.Enabled is bool enabled)
             chip.Enabled = enabled;
 
+        if (request.Mode is GpioChipMode mode)
+            chip.Mode = mode;
+
         if (request.DirectionMask is ushort direction)
             chip.DirectionMask = direction;
 
@@ -92,6 +126,11 @@ public static class StatusEndpoints
 
         if (request.OutputState is ushort output)
             chip.OutputState = output;
+
+        if (request.LineLabels is { } labels)
+            chip.LineLabels = labels.ToList();
+
+        chip.NormalizeLabels();
 
         await configuration.SaveChipAsync(chip, cancellationToken);
         return Results.Ok(chip);

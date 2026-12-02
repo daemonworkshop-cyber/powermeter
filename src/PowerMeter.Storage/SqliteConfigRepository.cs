@@ -61,6 +61,8 @@ public sealed class SqliteConfigRepository : IConfigRepository
             await ddl.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        await SqliteSchema.EnsureColumnsAsync(connection, cancellationToken);
+
         await SeedAsync(connection, cancellationToken);
     }
 
@@ -218,6 +220,66 @@ public sealed class SqliteConfigRepository : IConfigRepository
         return normalized;
     }
 
+    public async Task<IReadOnlyList<ChannelConfig>> SaveChannelsAsync(
+        IReadOnlyList<ChannelConfig> channels,
+        CancellationToken cancellationToken = default)
+    {
+        var saved = new List<ChannelConfig>(channels.Count);
+
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+        foreach (var source in channels)
+        {
+            var channel = source.Clone().Normalize();
+
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+
+            if (channel.Id <= 0)
+            {
+                command.CommandText = """
+                    INSERT INTO Channels (Name, Board, CurrentChannel, VoltageChannel, CtFactor, Breaker, SourceType, Enabled)
+                    VALUES ($name, $board, $current, $voltage, $ct, $breaker, $source, $enabled);
+                    SELECT last_insert_rowid();
+                    """;
+            }
+            else
+            {
+                command.CommandText = """
+                    INSERT INTO Channels (Id, Name, Board, CurrentChannel, VoltageChannel, CtFactor, Breaker, SourceType, Enabled)
+                    VALUES ($id, $name, $board, $current, $voltage, $ct, $breaker, $source, $enabled)
+                    ON CONFLICT(Id) DO UPDATE SET
+                        Name = excluded.Name,
+                        Board = excluded.Board,
+                        CurrentChannel = excluded.CurrentChannel,
+                        VoltageChannel = excluded.VoltageChannel,
+                        CtFactor = excluded.CtFactor,
+                        Breaker = excluded.Breaker,
+                        SourceType = excluded.SourceType,
+                        Enabled = excluded.Enabled;
+                    SELECT $id;
+                    """;
+                command.Parameters.AddWithValue("$id", channel.Id);
+            }
+
+            command.Parameters.AddWithValue("$name", channel.Name);
+            command.Parameters.AddWithValue("$board", channel.Board);
+            command.Parameters.AddWithValue("$current", channel.CurrentChannel);
+            command.Parameters.AddWithValue("$voltage", channel.VoltageChannel);
+            command.Parameters.AddWithValue("$ct", channel.CtFactor);
+            command.Parameters.AddWithValue("$breaker", channel.Breaker);
+            command.Parameters.AddWithValue("$source", channel.SourceType);
+            command.Parameters.AddWithValue("$enabled", channel.Enabled ? 1 : 0);
+
+            channel.Id = Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken));
+            saved.Add(channel);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return saved;
+    }
+
     public async Task DeleteChannelAsync(int id, CancellationToken cancellationToken = default)
     {
         await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
@@ -232,7 +294,7 @@ public sealed class SqliteConfigRepository : IConfigRepository
         await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Address, Enabled, DirectionMask, InvertMask, OutputState
+            SELECT Address, Enabled, DirectionMask, InvertMask, OutputState, Mode, LineLabels
             FROM BoardChips ORDER BY Address;
             """;
 
@@ -240,17 +302,44 @@ public sealed class SqliteConfigRepository : IConfigRepository
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            result.Add(new ChipConfig
+            var chip = new ChipConfig
             {
                 Address = reader.GetInt32(0),
                 Enabled = reader.GetInt32(1) != 0,
                 DirectionMask = (ushort)reader.GetInt32(2),
                 InvertMask = (ushort)reader.GetInt32(3),
-                OutputState = (ushort)reader.GetInt32(4)
-            });
+                OutputState = (ushort)reader.GetInt32(4),
+                Mode = (GpioChipMode)reader.GetInt32(5),
+                LineLabels = DeserializeLabels(reader.IsDBNull(6) ? null : reader.GetString(6))
+            };
+
+            chip.NormalizeLabels();
+            result.Add(chip);
         }
 
         return result;
+    }
+
+    private static List<string> DeserializeLabels(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return new List<string>();
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json, JsonOptions) ?? new List<string>();
+        }
+        catch (JsonException)
+        {
+            // Повреждённое поле не должно ломать чтение всей конфигурации.
+            return new List<string>();
+        }
+    }
+
+    private static string SerializeLabels(ChipConfig chip)
+    {
+        chip.NormalizeLabels();
+        return JsonSerializer.Serialize(chip.LineLabels, JsonOptions);
     }
 
     public async Task SaveChipAsync(ChipConfig chip, CancellationToken cancellationToken = default)
@@ -258,19 +347,23 @@ public sealed class SqliteConfigRepository : IConfigRepository
         await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO BoardChips (Address, Enabled, DirectionMask, InvertMask, OutputState)
-            VALUES ($address, $enabled, $direction, $invert, $output)
+            INSERT INTO BoardChips (Address, Enabled, Mode, DirectionMask, InvertMask, OutputState, LineLabels)
+            VALUES ($address, $enabled, $mode, $direction, $invert, $output, $labels)
             ON CONFLICT(Address) DO UPDATE SET
                 Enabled       = excluded.Enabled,
+                Mode          = excluded.Mode,
                 DirectionMask = excluded.DirectionMask,
                 InvertMask    = excluded.InvertMask,
-                OutputState   = excluded.OutputState;
+                OutputState   = excluded.OutputState,
+                LineLabels    = excluded.LineLabels;
             """;
         command.Parameters.AddWithValue("$address", chip.Address);
         command.Parameters.AddWithValue("$enabled", chip.Enabled ? 1 : 0);
+        command.Parameters.AddWithValue("$mode", (int)chip.Mode);
         command.Parameters.AddWithValue("$direction", chip.DirectionMask & 0xFFFF);
         command.Parameters.AddWithValue("$invert", chip.InvertMask & 0xFFFF);
         command.Parameters.AddWithValue("$output", chip.OutputState & 0xFFFF);
+        command.Parameters.AddWithValue("$labels", SerializeLabels(chip));
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -322,14 +415,16 @@ public sealed class SqliteConfigRepository : IConfigRepository
             await using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO BoardChips (Address, Enabled, DirectionMask, InvertMask, OutputState)
-                VALUES ($address, $enabled, $direction, $invert, $output);
+                INSERT INTO BoardChips (Address, Enabled, Mode, DirectionMask, InvertMask, OutputState, LineLabels)
+                VALUES ($address, $enabled, $mode, $direction, $invert, $output, $labels);
                 """;
             command.Parameters.AddWithValue("$address", chip.Address);
             command.Parameters.AddWithValue("$enabled", chip.Enabled ? 1 : 0);
+            command.Parameters.AddWithValue("$mode", (int)chip.Mode);
             command.Parameters.AddWithValue("$direction", chip.DirectionMask & 0xFFFF);
             command.Parameters.AddWithValue("$invert", chip.InvertMask & 0xFFFF);
             command.Parameters.AddWithValue("$output", chip.OutputState & 0xFFFF);
+            command.Parameters.AddWithValue("$labels", SerializeLabels(chip));
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
 

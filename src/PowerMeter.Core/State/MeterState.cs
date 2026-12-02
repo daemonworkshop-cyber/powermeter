@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using PowerMeter.Core.Models;
 
 namespace PowerMeter.Core.State;
@@ -12,11 +13,23 @@ public sealed class MeterState
     private readonly ConcurrentDictionary<int, MeasurementSample> _latest = new();
     private IReadOnlyList<ChipSnapshot> _chips = Array.Empty<ChipSnapshot>();
     private MeasurementSourceHealth _source = MeasurementSourceHealth.Stopped("none");
+    private ActiveProbe? _probe;
+    private long _probeStartTimestamp;
     private long _samplesWritten;
     private long _readErrors;
     private long _configVersion;
 
-    public DateTimeOffset StartedAt { get; } = DateTimeOffset.UtcNow;
+    private readonly long _startTimestamp = Stopwatch.GetTimestamp();
+
+    /// <summary>
+    /// Время работы сервиса по монотонным часам. Системное время на Raspberry Pi
+    /// без RTC «прыгает» после синхронизации NTP, из-за чего аптайм по wall-clock
+    /// обгонял реальное время.
+    /// </summary>
+    public TimeSpan Uptime => Stopwatch.GetElapsedTime(_startTimestamp);
+
+    /// <summary>Момент старта, восстановленный от монотонного аптайма.</summary>
+    public DateTimeOffset StartedAt => DateTimeOffset.UtcNow - Uptime;
 
     public long SamplesWritten => Interlocked.Read(ref _samplesWritten);
     public long ReadErrors => Interlocked.Read(ref _readErrors);
@@ -27,6 +40,58 @@ public sealed class MeterState
     public IReadOnlyList<ChipSnapshot> Chips => Volatile.Read(ref _chips);
 
     public void UpdateSample(MeasurementSample sample) => _latest[sample.ChannelId] = sample;
+
+    /// <summary>
+    /// Отметить начало чтения канала. Вызывается планировщиком до обращения к источнику,
+    /// чтобы UI мог показать «измеряется сейчас: канал N».
+    /// </summary>
+    public void BeginProbe(ChannelConfig channel)
+    {
+        Volatile.Write(ref _probeStartTimestamp, Stopwatch.GetTimestamp());
+        Volatile.Write(ref _probe, new ActiveProbe(
+            channel.Id,
+            channel.Name,
+            channel.Board,
+            channel.CurrentChannel,
+            IsReading: true,
+            Ok: null,
+            ElapsedMs: 0,
+            DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>Отметить завершение чтения: успех или таймаут, и сколько это заняло.</summary>
+    public void CompleteProbe(bool ok)
+    {
+        var probe = Volatile.Read(ref _probe);
+        if (probe is null)
+            return;
+
+        var elapsed = Stopwatch.GetElapsedTime(Volatile.Read(ref _probeStartTimestamp));
+        Volatile.Write(ref _probe, probe with
+        {
+            IsReading = false,
+            Ok = ok,
+            ElapsedMs = elapsed.TotalMilliseconds,
+            UpdatedAt = DateTimeOffset.UtcNow
+        });
+    }
+
+    /// <summary>
+    /// Снимок текущего опроса. Для идущего чтения длительность пересчитывается на момент
+    /// вызова, поэтому UI видит живой счётчик, а не только итог прошлого чтения.
+    /// </summary>
+    public ActiveProbe? GetProbe()
+    {
+        var probe = Volatile.Read(ref _probe);
+        if (probe is null || !probe.IsReading)
+            return probe;
+
+        var elapsed = Stopwatch.GetElapsedTime(Volatile.Read(ref _probeStartTimestamp));
+        return probe with { ElapsedMs = elapsed.TotalMilliseconds };
+    }
+
+    /// <summary>Сбросить маячок (например, когда каналы выключены или источник остановлен).</summary>
+    public void ClearProbe() => Volatile.Write(ref _probe, null);
 
     public void RemoveChannel(int channelId) => _latest.TryRemove(channelId, out _);
 

@@ -81,7 +81,10 @@ function fmtUptime(seconds) {
     if (hours > 0) {
         return hours + ' ч ' + minutes + ' мин';
     }
-    return minutes + ' мин';
+    if (minutes > 0) {
+        return minutes + ' мин';
+    }
+    return Math.floor(total) + ' с';
 }
 
 function escapeHtml(value) {

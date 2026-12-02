@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Журнал ошибок — Измеритель мощности</title>
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+    <h1>Журнал ошибок</h1>
+    <nav>
+        <a href="/">Измерения</a>
+        <a href="/boards.html">Платы</a>
+        <a href="/gpio.html">GPIO</a>
+        <a href="/settings.html">Настройки</a>
+    </nav>
+</header>
+
+<main class="container">
+    <div class="panel">
+        <div class="row-between">
+            <div>
+                <strong>Предупреждения и ошибки службы</strong>
+                <div class="muted" id="logs-summary">Загрузка…</div>
+            </div>
+            <div class="actions" style="margin:0">
+                <label class="check"><input type="checkbox" id="logs-auto" checked> автообновление</label>
+                <button type="button" class="secondary small" id="logs-refresh">Обновить</button>
+                <button type="button" class="danger small" id="logs-clear">Сбросить журнал</button>
+            </div>
+        </div>
+        <p class="hint" style="margin:10px 0 0">
+            Журнал хранится в памяти: сбрасывается при перезапуске службы и по кнопке «Сбросить журнал».
+            Полная история — в системном журнале: <code>journalctl -u powermeter</code>.
+        </p>
+    </div>
+
+    <table>
+        <thead>
+        <tr>
+            <th style="width:170px">Время</th>
+            <th style="width:100px">Уровень</th>
+            <th style="width:220px">Источник</th>
+            <th>Сообщение</th>
+        </tr>
+        </thead>
+        <tbody id="logs-body">
+        <tr>
+            <td colspan="4" class="muted">Загрузка…</td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+
+<script src="app.js"></script>
+<script src="logs.js"></script>
+</body>
+</html>

@@ -14,6 +14,14 @@ public interface IConfigRepository
 
     Task<ChannelConfig> SaveChannelAsync(ChannelConfig channel, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Сохраняет несколько каналов одной транзакцией. Новые каналы получают Id,
+    /// существующие обновляются по Id. Каналы, которых нет в списке, не удаляются.
+    /// </summary>
+    Task<IReadOnlyList<ChannelConfig>> SaveChannelsAsync(
+        IReadOnlyList<ChannelConfig> channels,
+        CancellationToken cancellationToken = default);
+
     Task DeleteChannelAsync(int id, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ChipConfig>> GetChipsAsync(CancellationToken cancellationToken = default);

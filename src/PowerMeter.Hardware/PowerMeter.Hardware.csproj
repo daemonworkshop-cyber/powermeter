@@ -31,4 +31,18 @@
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Исправленный исходник нативного модуля cs5463: с wiringPiSetup()
+       (классическая нумерация) вместо wiringPiSetupPhys(). Без него карта
+       пинов драйвера уходит на чужие линии. Собирается на устройстве
+       скриптом deploy/build-cs5463-module.sh. -->
+  <ItemGroup>
+    <None Include="..\..\PiPowerMeter-master\native\cs5463\CS5463.cc"
+          Link="PiPowerMeter-master\native-src\cs5463\CS5463.cc"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\PiPowerMeter-master\native\cs5463\binding.gyp"
+          Link="PiPowerMeter-master\native-src\cs5463\binding.gyp"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

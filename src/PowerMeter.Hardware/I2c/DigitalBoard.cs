@@ -45,6 +45,7 @@ public sealed class DigitalBoard : IDigitalBoard
         {
             chip.Online = false;
             chip.LastError = "Отключён в настройках";
+            chip.ResetInputs();
             return chip.ToSnapshot();
         }
 
@@ -57,9 +58,13 @@ public sealed class DigitalBoard : IDigitalBoard
             {
                 chip.Chip.Initialize(chip.Config);
                 chip.Initialized = true;
+                chip.Debouncer.Reset();
             }
 
-            chip.Inputs = chip.Chip.ReadInputs();
+            // Антидребезг применяется только к входным линиям: выходы публикуются сразу,
+            // иначе подтверждение переключения реле запаздывало бы на окно фильтра.
+            var debounceMask = (ushort)(~chip.Config.EffectiveDirectionMask & 0xFFFF);
+            chip.Inputs = chip.Debouncer.Filter(chip.Chip.ReadInputs(), debounceMask);
             chip.Outputs = chip.Config.OutputState;
             chip.Online = true;
             chip.LastError = null;
@@ -71,6 +76,7 @@ public sealed class DigitalBoard : IDigitalBoard
             chip.Initialized = false;
             chip.LastError = ex.Message;
             chip.NextRetryAt = DateTimeOffset.UtcNow + BoardService.RetryDelay;
+            chip.ResetInputs();
         }
 
         return chip.ToSnapshot();

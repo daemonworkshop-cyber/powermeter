@@ -60,14 +60,26 @@ public sealed class MeterSettings
     /// <summary>Каталог PiPowerMeter-master с нативными модулями CS5490/cs5463.</summary>
     public string DriverRoot { get; set; } = string.Empty;
 
-    public int I2cBusId { get; set; } = 1;
+    /// <summary>
+    /// Номер шины I2C (<c>/dev/i2c-N</c>). -1 = автоопределение: перебрать
+    /// доступные шины и выбрать ту, где отвечает чип по <see cref="FirstBoardAddress"/>.
+    /// На разных ядрах одна и та же шина нумеруется по-разному (i2c_vc на физ. 27/28
+    /// бывает и 0, и 11), поэтому авто — значение по умолчанию.
+    /// </summary>
+    public int I2cBusId { get; set; } = -1;
 
     public int FirstBoardAddress { get; set; } = 0x20;
 
     public int ChipCount { get; set; } = 8;
 
     /// <summary>Период опроса плат расширения, мс.</summary>
-    public int BoardPollIntervalMs { get; set; } = 150;
+    public int BoardPollIntervalMs { get; set; } = 500;
+
+    /// <summary>
+    /// Сколько одинаковых опросов подряд должно подтвердить смену состояния входа.
+    /// 1 = фильтр выключен. Реальная задержка реакции = InputDebounceSamples × BoardPollIntervalMs.
+    /// </summary>
+    public int InputDebounceSamples { get; set; } = 2;
 
     /// <summary>Период опроса измерительного чипа, мс. 0 = без паузы между каналами.</summary>
     public int MeasurementIntervalMs { get; set; } = 200;
@@ -95,8 +107,10 @@ public sealed class MeterSettings
         if (FirstBoardAddress is < 0x08 or > 0x77) FirstBoardAddress = 0x20;
         ChipCount = Math.Clamp(ChipCount, 1, 8);
         if (FirstBoardAddress + ChipCount > 0x78) ChipCount = 0x78 - FirstBoardAddress;
-        I2cBusId = Math.Clamp(I2cBusId, 0, 8);
-        BoardPollIntervalMs = Math.Clamp(BoardPollIntervalMs, 50, 5000);
+        // -1 = автоопределение шины, 0..20 — явный номер /dev/i2c-N.
+        I2cBusId = Math.Clamp(I2cBusId, -1, 20);
+        BoardPollIntervalMs = Math.Clamp(BoardPollIntervalMs, 100, 5000);
+        InputDebounceSamples = Math.Clamp(InputDebounceSamples, 1, 10);
         MeasurementIntervalMs = Math.Clamp(MeasurementIntervalMs, 0, 60000);
         ModbusPort = Math.Clamp(ModbusPort, 1, 65535);
         if (ModbusUnitId == 0) ModbusUnitId = 1;

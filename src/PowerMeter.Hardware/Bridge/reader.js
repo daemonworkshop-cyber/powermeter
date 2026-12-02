@@ -166,7 +166,21 @@ function read(message) {
         throw new Error('Драйвер не открыт');
     }
 
-    driver.SetCircuit(message.board, message.currentChannel, message.voltageChannel);
+    // SetCircuit в cs5463 принимает канал напряжения только 0..3. На 4 и 5 он
+    // молча выходит, не переключив ни плату, ни канал тока, — и дальше читается
+    // предыдущий вход. Лучше явная ошибка, чем измерения с чужого канала.
+    const voltageChannel = Number(message.voltageChannel) || 0;
+    if (driverName === 'cs5463' && voltageChannel > 3) {
+        send({
+            type: 'data',
+            channelId: message.channelId,
+            ok: false,
+            error: 'Драйвер CS5463 поддерживает канал напряжения 0..3, выбран ' + voltageChannel
+        });
+        return;
+    }
+
+    driver.SetCircuit(message.board, message.currentChannel, voltageChannel);
 
     let result = driver.ReadPower(message.iFactor, message.vFactor);
     if (!result) {

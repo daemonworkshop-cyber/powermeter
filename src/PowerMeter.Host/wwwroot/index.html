@@ -11,7 +11,9 @@
     <h1 id="device-name">Измеритель мощности</h1>
     <span id="source-badge" class="badge">подключение…</span>
     <nav>
+        <a href="/boards.html">Платы</a>
         <a href="/gpio.html">GPIO</a>
+        <a href="/logs.html">Журнал</a>
         <a href="/settings.html">Настройки</a>
     </nav>
 </header>
@@ -21,10 +23,6 @@
         <div class="metric">
             <div class="label">Каналов</div>
             <div class="value" id="m-channels">—</div>
-        </div>
-        <div class="metric">
-            <div class="label">Чипы онлайн</div>
-            <div class="value" id="m-chips">—</div>
         </div>
         <div class="metric">
             <div class="label">Записано измерений</div>
@@ -40,19 +38,19 @@
         </div>
     </section>
 
-    <div class="section-title">
-        <h2>Платы расширения</h2>
-        <span class="hint" id="boards-hint"></span>
-        <button class="secondary small" id="rescan" type="button">Сканировать шину</button>
-    </div>
-
-    <div class="boards" id="boards">
-        <div class="empty">Загрузка…</div>
-    </div>
+    <section id="probe" class="probe">
+        <span class="probe-dot" id="probe-dot"></span>
+        <div class="probe-text">
+            <div class="probe-title" id="probe-title">Ожидание опроса…</div>
+            <div class="probe-sub" id="probe-sub">—</div>
+        </div>
+        <div class="probe-time" id="probe-time"></div>
+    </section>
 
     <div class="section-title">
         <h2>Измерения</h2>
         <span class="hint">Обновление раз в секунду</span>
+        <a class="muted" href="/boards.html">Состояние плат →</a>
     </div>
 
     <table>

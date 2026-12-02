@@ -28,5 +28,11 @@ Environment=DOTNET_NOLOGO=1
 # Драйверы PiPowerMeter лежат рядом с приложением.
 Environment=Meter__DriverRoot=/opt/powermeter/PiPowerMeter-master
 
+# Нативные модули CS5463/CS5490 собраны под классическую wiringPi 2.46.
+# В системной wiringPi 3.x переписан wiringPiISR и настройка прерывания падает
+# с "Unable to setup ISR". Каталог с 2.46 подключается только для этой службы,
+# чтобы не ломать системную утилиту gpio.
+Environment=LD_LIBRARY_PATH=/opt/powermeter/lib
+
 [Install]
 WantedBy=multi-user.target

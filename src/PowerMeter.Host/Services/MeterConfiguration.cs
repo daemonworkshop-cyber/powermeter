@@ -19,6 +19,7 @@ public sealed class MeterConfiguration
 
     private MeterSettings _settings;
     private IReadOnlyList<ChannelConfig> _channels = Array.Empty<ChannelConfig>();
+    private IReadOnlyList<ChipConfig> _chips = Array.Empty<ChipConfig>();
     private long _version;
 
     public MeterConfiguration(
@@ -40,6 +41,12 @@ public sealed class MeterConfiguration
 
     public IReadOnlyList<ChannelConfig> Channels => Volatile.Read(ref _channels);
 
+    /// <summary>
+    /// Конфигурация чипов из БД. Источник истины для настроек линий (подписи, маски),
+    /// которые не зависят от текущего состояния шины и не должны отставать от опроса.
+    /// </summary>
+    public IReadOnlyList<ChipConfig> Chips => Volatile.Read(ref _chips);
+
     public long Version => Interlocked.Read(ref _version);
 
     public async Task ReloadAsync(CancellationToken cancellationToken = default)
@@ -52,9 +59,15 @@ public sealed class MeterConfiguration
 
         Volatile.Write(ref _settings, settings);
         Volatile.Write(ref _channels, channels);
+        Volatile.Write(ref _chips, chips);
         Interlocked.Increment(ref _version);
 
-        _boards.ApplyConfiguration(chips, settings.FirstBoardAddress, settings.ChipCount, settings.I2cEnabled);
+        _boards.ApplyConfiguration(
+            chips,
+            settings.FirstBoardAddress,
+            settings.ChipCount,
+            settings.I2cEnabled,
+            settings.InputDebounceSamples);
         _state.BumpConfigVersion();
     }
 
@@ -76,6 +89,24 @@ public sealed class MeterConfiguration
     {
         var saved = await _repository.SaveChannelAsync(channel, cancellationToken);
         await ReloadAsync(cancellationToken);
+        return saved;
+    }
+
+    /// <summary>
+    /// Сохраняет пачку каналов одной транзакцией: так добавление десятка каналов
+    /// не перечитывает конфигурацию и не перезапускает опрос после каждого.
+    /// </summary>
+    public async Task<IReadOnlyList<ChannelConfig>> SaveChannelsAsync(
+        IReadOnlyList<ChannelConfig> channels,
+        CancellationToken cancellationToken = default)
+    {
+        if (channels.Count == 0)
+            return Channels;
+
+        var saved = await _repository.SaveChannelsAsync(channels, cancellationToken);
+        await ReloadAsync(cancellationToken);
+
+        _logger.LogInformation("Сохранено каналов: {Count}", saved.Count);
         return saved;
     }
 
@@ -132,7 +163,13 @@ public sealed class MeterConfiguration
             ? settings.BridgeScript
             : _bootstrap.BridgeScript;
 
-        var chips = bundle.Chips.Select(chip => chip.Clone()).ToList();
+        var chips = bundle.Chips.Select(chip =>
+        {
+            var clone = chip.Clone();
+            // Подписи линий из файла могут быть короче 16 или длиннее предела — приводим к норме.
+            clone.NormalizeLabels();
+            return clone;
+        }).ToList();
         var channels = bundle.Channels.Select(channel => channel.Clone().Normalize()).ToList();
 
         await _repository.ReplaceAllAsync(settings, chips, channels, cancellationToken);

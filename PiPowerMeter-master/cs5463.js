@@ -12,22 +12,27 @@ var _DeviceOpen = false;
 var Configuration = null;
 var CalculatedFrequencies = [];
 
+// ВАЖНО: нумерация пинов — wiringPi (не физическая и не BCM).
+// Нативный модуль при инициализации вызывает wiringPiSetup(), поэтому
+// номера трактуются как wiringPi: 0 → BCM17, 1 → BCM18, 8 → BCM2 (SDA),
+// 9 → BCM3 (SCL), 15 → BCM14 (TXD), 16 → BCM15 (RXD).
+// Карта взята из рабочей сборки (/home/pi/app/reader.js) — проверена на железе.
 var InputPins = {
-    isr: 18         // Header 18 - GPIO5  (interrupt pin - connect to INT (20) on CS5463)
+    isr: 5          // wiringPi 5 = BCM24 (физ. 18) — INT от CS5463
 };
 
 var OutputPins = {
-    channel0: 11,    // header 11 - GPIO0
-    channel1: 12,    // header 12 - GPIO1
-    channel2: 13,    // header 13 - GPIO2
-    channel3: 15,    // header 15 - GPIO3
-    board0: 16,      // header 16 - GPIO4
-    board1: 8,      // header 8 - TxD
-    board2: 5,      // header 5 - GPIO9
-    voltage0: 7,    // header 7  - GPIO7
-    voltage1: 10,    // header 10  - RxD
-    disable: 3,     // header 3  - SDA0   (8 and 9 have internal pull-up resistors, use 15, 16 if that causes a problem)
-    reset: 22        // header 22  - GPIO6
+    channel0: 0,     // wiringPi 0  = BCM17 (физ. 11)
+    channel1: 1,     // wiringPi 1  = BCM18 (физ. 12)
+    channel2: 2,     // wiringPi 2  = BCM27 (физ. 13)
+    channel3: 3,     // wiringPi 3  = BCM22 (физ. 15)
+    board0: 4,       // wiringPi 4  = BCM23 (физ. 16)
+    board1: 15,      // wiringPi 15 = BCM14 (физ. 8, TxD)
+    board2: 9,       // wiringPi 9  = BCM3  (физ. 5, SCL)
+    voltage0: 7,     // wiringPi 7  = BCM4  (физ. 7)
+    voltage1: 16,    // wiringPi 16 = BCM15 (физ. 10, RxD)
+    disable: 8,      // wiringPi 8  = BCM2  (физ. 3, SDA)
+    reset: 6         // wiringPi 6  = BCM25 (физ. 22)
 };
 
 var Registers = {

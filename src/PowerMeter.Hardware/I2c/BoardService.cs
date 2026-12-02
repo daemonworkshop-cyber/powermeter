@@ -38,11 +38,13 @@ public sealed class BoardService : IDisposable
     public int LinesCount => _chips.Count * LinesPerChip;
 
     /// <summary>Применяет конфигурацию чипов. Состояние выходов восстанавливается при инициализации.</summary>
+    /// <param name="debounceSamples">Сколько одинаковых опросов подряд подтверждают смену входа. 1 = без фильтра.</param>
     public void ApplyConfiguration(
         IEnumerable<ChipConfig> configs,
         int firstAddress,
         int chipCount,
-        bool enabled)
+        bool enabled,
+        int debounceSamples = 2)
     {
         ThrowIfDisposed();
 
@@ -68,7 +70,7 @@ public sealed class BoardService : IDisposable
                     ? existing
                     : new ChipConfig { Address = address, Enabled = false };
 
-                _chips.Add(new ChipRuntime(index, config, new Mpc23017Chip(_bus, address)));
+                _chips.Add(new ChipRuntime(index, config, new Mpc23017Chip(_bus, address), debounceSamples));
             }
 
             for (var index = 0; index < _chips.Count; index += ChipsPerBoard)
@@ -78,10 +80,11 @@ public sealed class BoardService : IDisposable
             }
 
             _logger.LogInformation(
-                "Конфигурация плат: {ChipCount} чипов с 0x{First:X2}, опрос {State}",
+                "Конфигурация плат: {ChipCount} чипов с 0x{First:X2}, опрос {State}, антидребезг {Samples}",
                 _chips.Count,
                 firstAddress,
-                enabled ? "включён" : "выключен");
+                enabled ? "включён" : "выключен",
+                debounceSamples <= 1 ? "выключен" : $"{debounceSamples} отсчёта");
         }
         finally
         {
@@ -110,7 +113,8 @@ public sealed class BoardService : IDisposable
                     .Select(c => new ChipSnapshot(
                         c.Config.Address, c.BoardId, c.Slot, false, c.Config.Enabled,
                         0, c.Config.OutputState,
-                        c.Config.DirectionMask, c.Config.InvertMask, "I2C отключён в настройках", now))
+                        c.Config.DirectionMask, c.Config.InvertMask, "I2C отключён в настройках", now,
+                        c.Config.Mode, c.Config.LineLabels))
                     .ToArray();
                 Snapshots = offline;
                 return Snapshots;
@@ -169,7 +173,7 @@ public sealed class BoardService : IDisposable
 
             var chip = _chips[chipIndex];
             var mask = (ushort)(1 << pin);
-            if ((chip.Config.DirectionMask & mask) == 0)
+            if ((chip.Config.EffectiveDirectionMask & mask) == 0)
                 return false;
 
             var value = state
@@ -220,7 +224,7 @@ public sealed class BoardService : IDisposable
     public bool IsOutputLine(int address, int pin)
     {
         var chip = _chips.FirstOrDefault(c => c.Config.Address == address);
-        return chip is not null && (chip.Config.DirectionMask & (1 << pin)) != 0;
+        return chip is not null && (chip.Config.EffectiveDirectionMask & (1 << pin)) != 0;
     }
 
     /// <summary>Индекс чипа в конфигурации по адресу I2C.</summary>
@@ -249,16 +253,18 @@ public sealed class BoardService : IDisposable
 
     private bool WriteOutputCore(ChipRuntime chip, ushort value)
     {
-        if (chip.Config.DirectionMask == 0)
+        var directionMask = chip.Config.EffectiveDirectionMask;
+        if (directionMask == 0)
         {
             _logger.LogWarning(
-                "Чип 0x{Address:X2}: нет выходных линий в маске направления 0x{Mask:X4}",
+                "Чип 0x{Address:X2}: нет выходных линий (режим {Mode}, маска направления 0x{Mask:X4})",
                 chip.Config.Address,
+                chip.Config.Mode,
                 chip.Config.DirectionMask);
             return false;
         }
 
-        var writable = (ushort)(value & chip.Config.DirectionMask);
+        var writable = (ushort)(value & directionMask);
 
         try
         {

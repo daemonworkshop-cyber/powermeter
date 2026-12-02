@@ -13,9 +13,11 @@ internal static class SqliteSchema
         CREATE TABLE IF NOT EXISTS BoardChips (
             Address       INTEGER PRIMARY KEY,
             Enabled       INTEGER NOT NULL DEFAULT 1,
+            Mode          INTEGER NOT NULL DEFAULT 1,
             DirectionMask INTEGER NOT NULL DEFAULT 0,
             InvertMask    INTEGER NOT NULL DEFAULT 0,
-            OutputState   INTEGER NOT NULL DEFAULT 0
+            OutputState   INTEGER NOT NULL DEFAULT 0,
+            LineLabels    TEXT    NOT NULL DEFAULT '[]'
         );
 
         CREATE TABLE IF NOT EXISTS Relays (
@@ -65,5 +67,54 @@ internal static class SqliteSchema
         command.CommandText = "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;";
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         return connection;
+    }
+
+    /// <summary>
+    /// Догоняет схему существующей базы: CREATE TABLE IF NOT EXISTS не добавляет
+    /// новые колонки в уже созданную таблицу, поэтому их нужно добавлять явно.
+    /// </summary>
+    public static async Task EnsureColumnsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureColumnAsync(
+            connection, "BoardChips", "Mode", "INTEGER NOT NULL DEFAULT 1", cancellationToken).ConfigureAwait(false);
+
+        await EnsureColumnAsync(
+            connection, "BoardChips", "LineLabels", "TEXT NOT NULL DEFAULT '[]'", cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureColumnAsync(
+        SqliteConnection connection,
+        string table,
+        string column,
+        string definition,
+        CancellationToken cancellationToken)
+    {
+        if (await HasColumnAsync(connection, table, column, cancellationToken).ConfigureAwait(false))
+            return;
+
+        // Имена таблиц и колонок заданы константами в этом файле, значения извне сюда не попадают.
+        await using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition};";
+        await alter.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<bool> HasColumnAsync(
+        SqliteConnection connection,
+        string table,
+        string column,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA table_info({table});";
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            // Колонка 1 в table_info — имя.
+            if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 }

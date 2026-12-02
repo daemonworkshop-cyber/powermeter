@@ -265,7 +265,7 @@ public sealed class ModbusTcpService : BackgroundService
         SetRegister(registers, 2, (ushort)_state.OnlineChips);
         SetRegister(registers, 3, (ushort)_state.SourceHealth.State);
 
-        var uptime = (uint)Math.Clamp((DateTimeOffset.UtcNow - _state.StartedAt).TotalSeconds, 0, uint.MaxValue);
+        var uptime = (uint)Math.Clamp(_state.Uptime.TotalSeconds, 0, uint.MaxValue);
         SetRegister(registers, 4, (ushort)(uptime & 0xFFFF));
         SetRegister(registers, 5, (ushort)(uptime >> 16));
 
