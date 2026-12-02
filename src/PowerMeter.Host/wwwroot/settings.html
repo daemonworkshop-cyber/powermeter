@@ -61,7 +61,12 @@
                 <div class="field">
                     <label for="inputDebounceSamples">Антидребезг входов, опросов</label>
                     <input type="number" id="inputDebounceSamples" name="inputDebounceSamples" min="1" max="10">
-                    <span class="hint">Сколько одинаковых опросов подряд подтверждают смену входа. 1 = без фильтра, 2 = подтверждение следующим опросом. Задержка реакции = это число × период опроса.</span>
+                    <span class="hint">Сколько одинаковых опросов подряд подтверждают смену входа. 1 = без фильтра, 2 = подтверждение следующим опросом.</span>
+                </div>
+                <div class="field">
+                    <label for="inputDebounceMs">Время подтверждения входа, мс</label>
+                    <input type="number" id="inputDebounceMs" name="inputDebounceMs" min="0" max="5000">
+                    <span class="hint">Смена входа принимается, только если продержалась не меньше этого времени. Отсекает короткие выбросы помехи (у вас наблюдаются 85–127 мс). 0 = только по числу опросов. Рекомендуется 250–300 мс.</span>
                 </div>
                 <div class="field">
                     <label for="firstBoardAddress">Первый адрес I2C (0x20 = 32)</label>

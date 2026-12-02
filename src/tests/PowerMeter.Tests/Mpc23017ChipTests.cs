@@ -184,7 +184,8 @@ public sealed class BoardServiceTests
             0x20,
             1,
             enabled: true,
-            debounceSamples: 2);
+            debounceSamples: 2,
+            debounceMs: 0);
 
         Assert.Equal(0x00, Assert.Single(service.Poll()).Inputs);
 
@@ -208,7 +209,8 @@ public sealed class BoardServiceTests
             0x20,
             1,
             enabled: true,
-            debounceSamples: 2);
+            debounceSamples: 2,
+            debounceMs: 0);
 
         service.Poll();
         bus.SetRegister(0x20, Mpc23017Chip.RegisterGpioA, 0x04);

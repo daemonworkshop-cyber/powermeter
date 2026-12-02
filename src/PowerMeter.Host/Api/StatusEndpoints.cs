@@ -84,7 +84,8 @@ public static class StatusEndpoints
                 firstBoardAddress = settings.FirstBoardAddress,
                 chipCount = settings.ChipCount,
                 pollIntervalMs = settings.BoardPollIntervalMs,
-                debounceSamples = settings.InputDebounceSamples
+                debounceSamples = settings.InputDebounceSamples,
+                debounceMs = settings.InputDebounceMs
             });
         });
 

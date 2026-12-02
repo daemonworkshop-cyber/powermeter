@@ -2,9 +2,15 @@ namespace PowerMeter.Core.I2c;
 
 /// <summary>
 /// Программный антидребезг входных линий MCP23017.
-/// Новое состояние линии публикуется только после того, как оно подтвердилось
-/// заданным числом последовательных опросов. Линии, настроенные как выходы,
-/// проходят без задержки — иначе подтверждение переключения реле запаздывало бы.
+///
+/// Новое состояние линии публикуется только когда выполнены оба условия:
+/// набрано нужное число последовательных опросов И смена держится не меньше
+/// заданного времени. Одно только число отсчётов не спасает при редком опросе:
+/// при периоде 1 с выброс длиной 100 мс может попасть в два соседних опроса
+/// подряд, а при частом опросе одиночный отсчёт легко проходит фильтр.
+///
+/// Линии, настроенные как выходы, проходят без задержки — иначе подтверждение
+/// переключения реле запаздывало бы на окно фильтра.
 /// </summary>
 public sealed class InputDebouncer
 {
@@ -14,18 +20,31 @@ public sealed class InputDebouncer
     /// <summary>Верхняя граница числа подтверждающих опросов.</summary>
     public const int MaxSamples = 10;
 
-    private readonly ushort[] _pending = new ushort[MaxLines];
+    /// <summary>Верхняя граница времени стабильности.</summary>
+    public const int MaxStabilityMs = 5000;
+
+    private readonly TimeProvider _time;
+
+    // Наблюдаемое «новое» значение линии и с какого момента оно держится.
+    private readonly ushort[] _candidate = new ushort[MaxLines];
+    private readonly long[] _candidateSince = new long[MaxLines];
+    private readonly int[] _candidateCount = new int[MaxLines];
 
     private ushort _stable;
     private bool _primed;
 
-    public InputDebouncer(int samples = 2)
+    public InputDebouncer(int samples = 2, int stabilityMs = 250, TimeProvider? time = null)
     {
         Samples = Math.Clamp(samples, 1, MaxSamples);
+        StabilityMs = Math.Clamp(stabilityMs, 0, MaxStabilityMs);
+        _time = time ?? TimeProvider.System;
     }
 
-    /// <summary>Сколько одинаковых опросов подряд нужно для смены состояния линии. 1 = без фильтра.</summary>
+    /// <summary>Сколько одинаковых опросов подряд нужно для смены состояния линии.</summary>
     public int Samples { get; }
+
+    /// <summary>Минимальное время, которое смена должна продержаться.</summary>
+    public int StabilityMs { get; }
 
     /// <summary>Признак того, что фильтр получил хотя бы один отсчёт.</summary>
     public bool Primed => _primed;
@@ -37,17 +56,17 @@ public sealed class InputDebouncer
     /// Фильтрует слово входов и возвращает подтверждённое состояние.
     /// Линии вне <paramref name="debounceMask"/> отражаются без задержки.
     /// </summary>
-    /// <param name="raw">Сырое слово, прочитанное из чипа.</param>
-    /// <param name="debounceMask">Маска линий, к которым применяется фильтр (обычно все входы).</param>
     public ushort Filter(ushort raw, ushort debounceMask)
     {
+        var now = _time.GetTimestamp();
+
         if (!_primed)
         {
-            // Первый отсчёт после старта публикуется сразу: иначе интерфейс
+            // Самый первый отсчёт после старта публикуется сразу: иначе интерфейс
             // показывал бы нули, пока не наберётся полное окно подтверждения.
             _primed = true;
             _stable = (ushort)(raw & debounceMask);
-            Array.Clear(_pending);
+            ClearCandidates();
             return raw;
         }
 
@@ -62,17 +81,36 @@ public sealed class InputDebouncer
 
             if (observed == confirmed)
             {
-                _pending[line] = 0;
+                // Линия вернулась к подтверждённому состоянию — накопление сбрасываем.
+                _candidateCount[line] = 0;
                 continue;
             }
 
-            if (++_pending[line] < Samples)
+            if (_candidateCount[line] == 0)
+            {
+                _candidateSince[line] = now;
+                _candidate[line] = observed ? (ushort)1 : (ushort)0;
+                _candidateCount[line] = 1;
+            }
+            else
+            {
+                _candidateCount[line]++;
+            }
+
+            if (_candidateCount[line] < Samples)
                 continue;
+
+            if (StabilityMs > 0)
+            {
+                var elapsedMs = _time.GetElapsedTime(_candidateSince[line], now).TotalMilliseconds;
+                if (elapsedMs < StabilityMs)
+                    continue;
+            }
 
             _stable = observed
                 ? (ushort)(_stable | mask)
                 : (ushort)(_stable & ~mask);
-            _pending[line] = 0;
+            _candidateCount[line] = 0;
         }
 
         var passthrough = (ushort)(raw & ~debounceMask);
@@ -80,13 +118,30 @@ public sealed class InputDebouncer
     }
 
     /// <summary>
-    /// Сбрасывает накопленные отсчёты. Следующий вызов снова публикует состояние сразу —
-    /// так делается после переинициализации чипа и после ошибки шины.
+    /// Полный сброс: следующее чтение публикуется сразу, без окна подтверждения.
+    /// Применяется при первом запуске и после долгой потери связи.
     /// </summary>
     public void Reset()
     {
         _primed = false;
         _stable = 0;
-        Array.Clear(_pending);
+        ClearCandidates();
+    }
+
+    /// <summary>
+    /// Сброс накопленных отсчётов, но с сохранением подтверждённого состояния.
+    /// Нужен при переинициализации чипа: защёлки сбрасываются, а показывать
+    /// заведомо неверные нули до первого подтверждения нельзя.
+    /// </summary>
+    public void ResetCandidates()
+    {
+        ClearCandidates();
+    }
+
+    private void ClearCandidates()
+    {
+        Array.Clear(_candidate);
+        Array.Clear(_candidateSince);
+        Array.Clear(_candidateCount);
     }
 }

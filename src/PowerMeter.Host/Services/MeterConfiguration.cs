@@ -67,7 +67,8 @@ public sealed class MeterConfiguration
             settings.FirstBoardAddress,
             settings.ChipCount,
             settings.I2cEnabled,
-            settings.InputDebounceSamples);
+            settings.InputDebounceSamples,
+            settings.InputDebounceMs);
         _state.BumpConfigVersion();
     }
 

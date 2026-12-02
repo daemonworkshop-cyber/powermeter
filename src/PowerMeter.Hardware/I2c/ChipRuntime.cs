@@ -6,12 +6,18 @@ namespace PowerMeter.Hardware.I2c;
 /// <summary>Состояние чипа во время работы сервиса.</summary>
 internal sealed class ChipRuntime
 {
-    public ChipRuntime(int index, ChipConfig config, Mpc23017Chip chip, int debounceSamples = 2)
+    public ChipRuntime(
+        int index,
+        ChipConfig config,
+        Mpc23017Chip chip,
+        int debounceSamples = 2,
+        int debounceMs = 250,
+        TimeProvider? timeProvider = null)
     {
         Index = index;
         Config = config;
         Chip = chip;
-        Debouncer = new InputDebouncer(debounceSamples);
+        Debouncer = new InputDebouncer(debounceSamples, debounceMs, timeProvider);
     }
 
     public int Index { get; }
@@ -38,11 +44,19 @@ internal sealed class ChipRuntime
     public DateTimeOffset NextRetryAt { get; set; } = DateTimeOffset.MinValue;
 
     /// <summary>
-    /// Сбрасывает фильтр входов: после переинициализации чипа и после ошибки шины
-    /// первое прочитанное слово публикуется сразу, без окна подтверждения.
+    /// Сбрасывает накопленные отсчёты фильтра. При <paramref name="keepState"/> = true
+    /// последнее подтверждённое состояние сохраняется: так делается при
+    /// переинициализации чипа, иначе интерфейс на мгновение показал бы нули,
+    /// а первое же «сырое» чтение могло оказаться выбросом помехи.
     /// </summary>
-    public void ResetInputs()
+    public void ResetInputs(bool keepState = false)
     {
+        if (keepState)
+        {
+            Debouncer.ResetCandidates();
+            return;
+        }
+
         Debouncer.Reset();
         Inputs = 0;
     }

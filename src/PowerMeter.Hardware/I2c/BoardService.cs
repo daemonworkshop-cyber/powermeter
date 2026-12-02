@@ -38,13 +38,15 @@ public sealed class BoardService : IDisposable
     public int LinesCount => _chips.Count * LinesPerChip;
 
     /// <summary>Применяет конфигурацию чипов. Состояние выходов восстанавливается при инициализации.</summary>
-    /// <param name="debounceSamples">Сколько одинаковых опросов подряд подтверждают смену входа. 1 = без фильтра.</param>
+    /// <param name="debounceSamples">Сколько одинаковых опросов подряд подтверждают смену входа.</param>
+    /// <param name="debounceMs">Минимальное время стабильности смены входа, мс.</param>
     public void ApplyConfiguration(
         IEnumerable<ChipConfig> configs,
         int firstAddress,
         int chipCount,
         bool enabled,
-        int debounceSamples = 2)
+        int debounceSamples = 2,
+        int debounceMs = 250)
     {
         ThrowIfDisposed();
 
@@ -70,7 +72,7 @@ public sealed class BoardService : IDisposable
                     ? existing
                     : new ChipConfig { Address = address, Enabled = false };
 
-                _chips.Add(new ChipRuntime(index, config, new Mpc23017Chip(_bus, address), debounceSamples));
+                _chips.Add(new ChipRuntime(index, config, new Mpc23017Chip(_bus, address), debounceSamples, debounceMs));
             }
 
             for (var index = 0; index < _chips.Count; index += ChipsPerBoard)
@@ -80,11 +82,13 @@ public sealed class BoardService : IDisposable
             }
 
             _logger.LogInformation(
-                "Конфигурация плат: {ChipCount} чипов с 0x{First:X2}, опрос {State}, антидребезг {Samples}",
+                "Конфигурация плат: {ChipCount} чипов с 0x{First:X2}, опрос {State}, антидребезг {Debounce}",
                 _chips.Count,
                 firstAddress,
                 enabled ? "включён" : "выключен",
-                debounceSamples <= 1 ? "выключен" : $"{debounceSamples} отсчёта");
+                debounceSamples <= 1 && debounceMs <= 0
+                    ? "выключен"
+                    : $"{debounceSamples} отсчёта / {debounceMs} мс");
         }
         finally
         {

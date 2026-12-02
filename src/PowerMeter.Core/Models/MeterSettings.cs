@@ -79,9 +79,16 @@ public sealed class MeterSettings
 
     /// <summary>
     /// Сколько одинаковых опросов подряд должно подтвердить смену состояния входа.
-    /// 1 = фильтр выключен. Реальная задержка реакции = InputDebounceSamples × BoardPollIntervalMs.
+    /// 1 = фильтр выключен.
     /// </summary>
     public int InputDebounceSamples { get; set; } = 2;
+
+    /// <summary>
+    /// Минимальное время (мс), которое смена входа должна продержаться, чтобы её
+    /// приняли. Второе условие фильтра, независимое от периода опроса: короткие
+    /// выбросы помехи отсекаются при любой настройке опроса. 0 = только по числу отсчётов.
+    /// </summary>
+    public int InputDebounceMs { get; set; } = 250;
 
     /// <summary>Период опроса измерительного чипа, мс. 0 = без паузы между каналами.</summary>
     public int MeasurementIntervalMs { get; set; } = 200;
@@ -113,6 +120,7 @@ public sealed class MeterSettings
         I2cBusId = Math.Clamp(I2cBusId, -1, 20);
         BoardPollIntervalMs = Math.Clamp(BoardPollIntervalMs, 100, 5000);
         InputDebounceSamples = Math.Clamp(InputDebounceSamples, 1, 10);
+        InputDebounceMs = Math.Clamp(InputDebounceMs, 0, 5000);
         MeasurementIntervalMs = Math.Clamp(MeasurementIntervalMs, 0, 60000);
         ModbusPort = Math.Clamp(ModbusPort, 1, 65535);
         if (ModbusUnitId == 0) ModbusUnitId = 1;

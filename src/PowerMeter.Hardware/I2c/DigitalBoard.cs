@@ -58,7 +58,10 @@ public sealed class DigitalBoard : IDigitalBoard
             {
                 chip.Chip.Initialize(chip.Config);
                 chip.Initialized = true;
-                chip.Debouncer.Reset();
+                // Накопленные отсчёты сбрасываем, но последнее подтверждённое
+                // состояние оставляем: иначе первое «сырое» чтение после
+                // переинициализации могло быть выбросом помехи.
+                chip.ResetInputs(keepState: true);
             }
 
             // Антидребезг применяется только к входным линиям: выходы публикуются сразу,
@@ -76,7 +79,9 @@ public sealed class DigitalBoard : IDigitalBoard
             chip.Initialized = false;
             chip.LastError = ex.Message;
             chip.NextRetryAt = DateTimeOffset.UtcNow + BoardService.RetryDelay;
-            chip.ResetInputs();
+            // Состояние входов сохраняем: краткий сбой шины не должен
+            // выглядеть как «все входы выключились».
+            chip.ResetInputs(keepState: true);
         }
 
         return chip.ToSnapshot();

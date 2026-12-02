@@ -15,6 +15,7 @@ public sealed class MeterSettingsTests
             I2cBusId = 99,
             BoardPollIntervalMs = 1,
             InputDebounceSamples = 0,
+            InputDebounceMs = -50,
             MeasurementIntervalMs = -5,
             ModbusPort = 0,
             ModbusUnitId = 0,
@@ -30,6 +31,7 @@ public sealed class MeterSettingsTests
         Assert.Equal(20, normalized.I2cBusId);
         Assert.Equal(100, normalized.BoardPollIntervalMs);
         Assert.Equal(1, normalized.InputDebounceSamples);
+        Assert.Equal(0, normalized.InputDebounceMs);
         Assert.Equal(0, normalized.MeasurementIntervalMs);
         Assert.Equal(1, normalized.ModbusPort);
         Assert.Equal(1, normalized.ModbusUnitId);
@@ -84,6 +86,7 @@ public sealed class MeterSettingsTests
 
         Assert.Equal(500, settings.BoardPollIntervalMs);
         Assert.Equal(2, settings.InputDebounceSamples);
+        Assert.Equal(250, settings.InputDebounceMs);
     }
 
     [Fact]

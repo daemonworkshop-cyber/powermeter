@@ -23,6 +23,7 @@
         field('measurementIntervalMs').value = value.measurementIntervalMs;
         field('boardPollIntervalMs').value = value.boardPollIntervalMs;
         field('inputDebounceSamples').value = value.inputDebounceSamples;
+        field('inputDebounceMs').value = value.inputDebounceMs;
         field('firstBoardAddress').value = value.firstBoardAddress;
         field('chipCount').value = value.chipCount;
         field('i2cBusId').value = value.i2cBusId;
@@ -273,6 +274,7 @@
             measurementIntervalMs: Number(field('measurementIntervalMs').value),
             boardPollIntervalMs: Number(field('boardPollIntervalMs').value),
             inputDebounceSamples: Number(field('inputDebounceSamples').value),
+            inputDebounceMs: Number(field('inputDebounceMs').value),
             firstBoardAddress: Number(field('firstBoardAddress').value),
             chipCount: Number(field('chipCount').value),
             i2cBusId: Number(field('i2cBusId').value),
