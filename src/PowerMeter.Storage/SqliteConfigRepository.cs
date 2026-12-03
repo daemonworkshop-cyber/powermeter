@@ -294,7 +294,7 @@ public sealed class SqliteConfigRepository : IConfigRepository
         await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Address, Enabled, DirectionMask, InvertMask, OutputState, Mode, LineLabels
+            SELECT Address, Enabled, DirectionMask, InvertMask, OutputState, Mode, LineLabels, OutputInvertMask
             FROM BoardChips ORDER BY Address;
             """;
 
@@ -310,7 +310,8 @@ public sealed class SqliteConfigRepository : IConfigRepository
                 InvertMask = (ushort)reader.GetInt32(3),
                 OutputState = (ushort)reader.GetInt32(4),
                 Mode = (GpioChipMode)reader.GetInt32(5),
-                LineLabels = DeserializeLabels(reader.IsDBNull(6) ? null : reader.GetString(6))
+                LineLabels = DeserializeLabels(reader.IsDBNull(6) ? null : reader.GetString(6)),
+                OutputInvertMask = reader.IsDBNull(7) ? (ushort)0 : (ushort)reader.GetInt32(7)
             };
 
             chip.NormalizeLabels();
@@ -347,21 +348,23 @@ public sealed class SqliteConfigRepository : IConfigRepository
         await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO BoardChips (Address, Enabled, Mode, DirectionMask, InvertMask, OutputState, LineLabels)
-            VALUES ($address, $enabled, $mode, $direction, $invert, $output, $labels)
+            INSERT INTO BoardChips (Address, Enabled, Mode, DirectionMask, InvertMask, OutputInvertMask, OutputState, LineLabels)
+            VALUES ($address, $enabled, $mode, $direction, $invert, $outinvert, $output, $labels)
             ON CONFLICT(Address) DO UPDATE SET
-                Enabled       = excluded.Enabled,
-                Mode          = excluded.Mode,
-                DirectionMask = excluded.DirectionMask,
-                InvertMask    = excluded.InvertMask,
-                OutputState   = excluded.OutputState,
-                LineLabels    = excluded.LineLabels;
+                Enabled          = excluded.Enabled,
+                Mode             = excluded.Mode,
+                DirectionMask    = excluded.DirectionMask,
+                InvertMask       = excluded.InvertMask,
+                OutputInvertMask = excluded.OutputInvertMask,
+                OutputState      = excluded.OutputState,
+                LineLabels       = excluded.LineLabels;
             """;
         command.Parameters.AddWithValue("$address", chip.Address);
         command.Parameters.AddWithValue("$enabled", chip.Enabled ? 1 : 0);
         command.Parameters.AddWithValue("$mode", (int)chip.Mode);
         command.Parameters.AddWithValue("$direction", chip.DirectionMask & 0xFFFF);
         command.Parameters.AddWithValue("$invert", chip.InvertMask & 0xFFFF);
+        command.Parameters.AddWithValue("$outinvert", chip.OutputInvertMask & 0xFFFF);
         command.Parameters.AddWithValue("$output", chip.OutputState & 0xFFFF);
         command.Parameters.AddWithValue("$labels", SerializeLabels(chip));
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -418,14 +421,15 @@ public sealed class SqliteConfigRepository : IConfigRepository
             await using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO BoardChips (Address, Enabled, Mode, DirectionMask, InvertMask, OutputState, LineLabels)
-                VALUES ($address, $enabled, $mode, $direction, $invert, $output, $labels);
+                INSERT INTO BoardChips (Address, Enabled, Mode, DirectionMask, InvertMask, OutputInvertMask, OutputState, LineLabels)
+                VALUES ($address, $enabled, $mode, $direction, $invert, $outinvert, $output, $labels);
                 """;
             command.Parameters.AddWithValue("$address", chip.Address);
             command.Parameters.AddWithValue("$enabled", chip.Enabled ? 1 : 0);
             command.Parameters.AddWithValue("$mode", (int)chip.Mode);
             command.Parameters.AddWithValue("$direction", chip.DirectionMask & 0xFFFF);
             command.Parameters.AddWithValue("$invert", chip.InvertMask & 0xFFFF);
+            command.Parameters.AddWithValue("$outinvert", chip.OutputInvertMask & 0xFFFF);
             command.Parameters.AddWithValue("$output", chip.OutputState & 0xFFFF);
             command.Parameters.AddWithValue("$labels", SerializeLabels(chip));
             await command.ExecuteNonQueryAsync(cancellationToken);
@@ -573,6 +577,35 @@ public sealed class SqliteConfigRepository : IConfigRepository
 
         await transaction.CommitAsync(cancellationToken);
         return saved;
+    }
+
+    public async Task ReplaceAdcBoardsAsync(
+        IReadOnlyList<AdcBoardConfig> boards,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+        await using (var clear = connection.CreateCommand())
+        {
+            clear.Transaction = transaction;
+            clear.CommandText = "DELETE FROM AdcBoards;";
+            await clear.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        foreach (var source in boards)
+        {
+            var board = source.Clone();
+            board.Normalize();
+
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = AdcInsertSql;
+            AddAdcParameters(command, board);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     private static void AddAdcParameters(SqliteCommand command, AdcBoardConfig board)

@@ -58,6 +58,52 @@ public sealed class Mpc23017ChipTests
     }
 
     [Fact]
+    public void Initialize_OutputInvert_WritesInvertedLatchOnStartup()
+    {
+        var bus = new FakeI2cBus();
+        var chip = new Mpc23017Chip(bus, 0x20);
+
+        // Плата реле с активным низким уровнем: логически все выходы выключены,
+        // поэтому физически в защёлку должны попасть единицы, иначе реле замкнутся.
+        chip.Initialize(new ChipConfig
+        {
+            Address = 0x20,
+            DirectionMask = 0x000F,
+            OutputInvertMask = 0x000F,
+            OutputState = 0x0000
+        });
+
+        Assert.Equal(0x0F, bus.GetRegister(0x20, Mpc23017Chip.RegisterOlatA));
+    }
+
+    [Fact]
+    public void WriteOutputs_AppliesInvertMaskToOutputLinesOnly()
+    {
+        var bus = new FakeI2cBus();
+        var chip = new Mpc23017Chip(bus, 0x22);
+
+        // Маска инверсии ограничена выходными линиями: входные биты не инвертируются.
+        chip.WriteOutputs(0x0001, outputInvertMask: 0x0003);
+
+        Assert.Equal(0x02, bus.GetRegister(0x22, Mpc23017Chip.RegisterOlatA));
+        Assert.Equal(0x00, bus.GetRegister(0x22, Mpc23017Chip.RegisterOlatB));
+    }
+
+    [Fact]
+    public void EffectiveOutputInvertMask_IgnoresInputLines()
+    {
+        var chip = new ChipConfig
+        {
+            Address = 0x20,
+            DirectionMask = 0x000F,
+            OutputInvertMask = 0xFFFF
+        };
+
+        Assert.Equal(0x000F, chip.EffectiveOutputInvertMask);
+        Assert.Equal(0x000F, chip.ToPhysicalOutputs(0x0000));
+    }
+
+    [Fact]
     public void EffectiveDirectionMask_InputModeForcesAllLinesToInputs()
     {
         var chip = new ChipConfig
@@ -146,6 +192,30 @@ public sealed class BoardServiceTests
         Assert.Equal(0x00, bus.GetRegister(0x20, Mpc23017Chip.RegisterOlatA));
 
         Assert.False(service.SetCoil(0, 1, true));
+    }
+
+    [Fact]
+    public void SetCoil_ActiveLowBoard_WritesZeroToEnergiseRelay()
+    {
+        var bus = new FakeI2cBus();
+
+        using var service = CreateService(bus, new ChipConfig
+        {
+            Address = 0x20,
+            DirectionMask = 0x0001,
+            OutputInvertMask = 0x0001,
+            OutputState = 0x0000
+        });
+
+        service.Poll();
+        // После старта реле выключено: на линии высокий уровень.
+        Assert.Equal(0x01, bus.GetRegister(0x20, Mpc23017Chip.RegisterOlatA));
+
+        Assert.True(service.SetCoil(0, 0, true));
+        Assert.Equal(0x00, bus.GetRegister(0x20, Mpc23017Chip.RegisterOlatA));
+
+        // В API и снимке состояние остаётся логическим: «реле включено».
+        Assert.Equal(0x01, service.GetOutputState(0));
     }
 
     [Fact]

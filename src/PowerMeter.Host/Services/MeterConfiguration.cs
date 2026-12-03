@@ -52,21 +52,11 @@ public sealed class MeterConfiguration
     public IReadOnlyList<ChipConfig> Chips => Volatile.Read(ref _chips);
 
     /// <summary>
-    /// Эффективная конфигурация плат АЦП: адреса <c>AdcFirstAddress..+AdcCount-1</c>,
-    /// поверх — сохранённые в БД записи. Раскрывается так же, как в сервисе опроса,
-    /// иначе health и страница плат показывали бы разное число плат.
+    /// Конфигурация плат АЦП — ровно те платы, что нашлись при сканировании шины.
+    /// Диапазон адресов из настроек задаёт только область поиска; платы, которых
+    /// на шине нет, в конфигурации не появляются.
     /// </summary>
-    public IReadOnlyList<AdcBoardConfig> AdcBoards
-    {
-        get
-        {
-            var settings = Settings;
-            return AdcBoardConfig.ExpandRange(
-                Volatile.Read(ref _adcBoards),
-                settings.AdcFirstAddress,
-                settings.AdcCount);
-        }
-    }
+    public IReadOnlyList<AdcBoardConfig> AdcBoards => Volatile.Read(ref _adcBoards);
 
     public long Version => Interlocked.Read(ref _version);
 
@@ -95,11 +85,76 @@ public sealed class MeterConfiguration
 
         _adc.ApplyConfiguration(
             adcBoards,
-            settings.AdcFirstAddress,
-            settings.AdcCount,
             settings.I2cEnabled && settings.AdcEnabled);
 
         _state.BumpConfigVersion();
+    }
+
+    /// <summary>
+    /// Сканирует шину I2C и приводит список плат АЦП в соответствие с найденным:
+    /// новые адреса получают конфигурацию по умолчанию, пропавшие удаляются.
+    /// Вызывается при старте службы и по кнопке «Сканировать I2C» — так плата,
+    /// подключённая на горячую, подхватывается без перезапуска.
+    /// </summary>
+    public async Task<IReadOnlyList<int>> SyncAdcBoardsAsync(CancellationToken cancellationToken = default)
+    {
+        var settings = Settings;
+
+        if (!settings.I2cEnabled || !settings.AdcEnabled)
+        {
+            _logger.LogInformation("Сканирование АЦП пропущено: опрос I2C или АЦП выключен в настройках");
+            return Array.Empty<int>();
+        }
+
+        var discovery = _adc.Discover(settings.AdcFirstAddress, settings.AdcCount);
+        if (!discovery.Completed)
+        {
+            // Шина недоступна — оставляем конфигурацию как есть, иначе платы
+            // пропали бы из настроек после каждого запуска без I2C.
+            return Array.Empty<int>();
+        }
+
+        var found = discovery.Addresses;
+        var saved = (await _repository.GetAdcBoardsAsync(cancellationToken)).ToList();
+
+        // Не ответил ни один адрес, хотя платы настроены: вероятнее обрыв шлейфа
+        // или пропавшее питание, чем одновременное удаление всех плат.
+        // Сохраняем конфигурацию, чтобы настройки датчиков не потерялись.
+        if (found.Count == 0 && saved.Count > 0)
+        {
+            _logger.LogWarning(
+                "Сканирование АЦП не нашло ни одной платы; конфигурация из {Count} плат сохранена как есть",
+                saved.Count);
+            return found;
+        }
+
+        // Уже настроенная плата сохраняет параметры датчика: пересканирование
+        // не должно сбрасывать R0, коэффициент B и подписи.
+        var result = new List<AdcBoardConfig>(found.Count);
+        foreach (var address in found)
+        {
+            var existing = saved.FirstOrDefault(board => board.Address == address);
+            var config = existing?.Clone() ?? new AdcBoardConfig { Address = address };
+            config.Normalize();
+            result.Add(config);
+        }
+
+        // Сравниваем наборы адресов: и добавление, и удаление платы меняют список.
+        var before = saved.Select(board => board.Address).OrderBy(address => address).ToArray();
+        var after = result.Select(board => board.Address).OrderBy(address => address).ToArray();
+        var changed = !before.SequenceEqual(after);
+
+        if (changed)
+        {
+            await _repository.ReplaceAdcBoardsAsync(result, cancellationToken);
+            _logger.LogInformation(
+                "Конфигурация плат АЦП обновлена по сканированию: было {Before}, стало {After}",
+                saved.Count,
+                result.Count);
+        }
+
+        await ReloadAsync(cancellationToken);
+        return found;
     }
 
     public async Task<MeterSettings> SaveSettingsAsync(MeterSettings settings, CancellationToken cancellationToken = default)

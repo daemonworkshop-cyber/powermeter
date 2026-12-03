@@ -41,6 +41,14 @@ public interface IConfigRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Заменяет список плат АЦП целиком. Используется сканированием шины:
+    /// платы, которых на шине нет, удаляются из конфигурации, а не остаются фантомами.
+    /// </summary>
+    Task ReplaceAdcBoardsAsync(
+        IReadOnlyList<AdcBoardConfig> boards,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Заменяет настройки, чипы и каналы одной транзакцией — используется импортом конфигурации.
     /// История измерений не затрагивается: каналы с совпадающими Id сохраняют свои записи.
     /// Платы АЦП заменяются, только если список передан.

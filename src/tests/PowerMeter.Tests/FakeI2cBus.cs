@@ -10,6 +10,12 @@ internal sealed class FakeI2cBus : II2cBus
     public bool FailAll { get; set; }
 
     /// <summary>
+    /// Если задано, <see cref="Probe"/> отвечает только для этих адресов.
+    /// Нужно для проверки сканирования: на шине есть не все адреса диапазона.
+    /// </summary>
+    public HashSet<int>? RespondingAddresses { get; set; }
+
+    /// <summary>
     /// Очередь подменённых значений портов A/B для регистра GPIO (0x12).
     /// Позволяет смоделировать импульс наводки: чтения берут значения по порядку.
     /// </summary>
@@ -55,6 +61,9 @@ internal sealed class FakeI2cBus : II2cBus
     {
         if (FailAll)
             return false;
+
+        if (RespondingAddresses is { } responding)
+            return responding.Contains(address);
 
         // Чип «отвечает», если для него уже есть регистры или шина доступна.
         return true;

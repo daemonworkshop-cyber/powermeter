@@ -79,10 +79,10 @@
                 <div class="field">
                     <label for="adcFirstAddress">Первый адрес АЦП (0x68 = 104)</label>
                     <input type="number" id="adcFirstAddress" name="adcFirstAddress" min="8" max="119">
-                    <span class="hint">Платы MCP3424 с датчиками температуры занимают адреса 0x68–0x6F. Параметры датчиков задаются на странице «Платы».</span>
+                    <span class="hint">Область поиска при сканировании: платы MCP3424 занимают адреса 0x68–0x6F. В конфигурацию попадают только те адреса, что ответили. Параметры датчиков — в разделе «Платы АЦП» ниже.</span>
                 </div>
                 <div class="field">
-                    <label for="adcCount">Количество адресов АЦП</label>
+                    <label for="adcCount">Сколько адресов проверять при сканировании</label>
                     <input type="number" id="adcCount" name="adcCount" min="1" max="8">
                 </div>
                 <div class="field">
@@ -138,6 +138,15 @@
         <span class="hint">Направление: отмеченная линия работает на выход</span>
     </div>
     <div id="chips"></div>
+
+    <div class="section-title">
+        <h2>Платы АЦП (датчики температуры)</h2>
+        <span class="hint">Тип датчика, R0, коэффициент B, подписи каналов</span>
+        <button class="secondary small" id="adc-scan" type="button">Сканировать I2C</button>
+    </div>
+    <div id="adc-settings">
+        <div class="empty">Загрузка…</div>
+    </div>
 
     <div class="section-title">
         <h2>Каналы измерения</h2>

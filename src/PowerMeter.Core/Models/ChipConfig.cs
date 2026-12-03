@@ -39,6 +39,15 @@ public sealed class ChipConfig
     /// <summary>1 = инвертировать значение линии (IPOL).</summary>
     public ushort InvertMask { get; set; }
 
+    /// <summary>
+    /// 1 = выходная линия управляется активным низким уровнем (плата реле «low level»).
+    /// <see cref="OutputState"/> всегда хранит логическое состояние («реле включено»),
+    /// а физический уровень считается как <c>логическое ^ маска</c> в пределах выходных линий.
+    /// Без этого на плате с активным низким уровнем запись нуля в OLAT включает все реле
+    /// сразу после старта.
+    /// </summary>
+    public ushort OutputInvertMask { get; set; }
+
     /// <summary>Последнее записанное состояние выходов (OLAT), восстанавливается после рестарта.</summary>
     public ushort OutputState { get; set; }
 
@@ -48,6 +57,16 @@ public sealed class ChipConfig
     /// </summary>
     public ushort EffectiveDirectionMask =>
         Mode == GpioChipMode.Input ? (ushort)0 : DirectionMask;
+
+    /// <summary>
+    /// Инверсия, которая реально применяется: только по выходным линиям.
+    /// Входные биты в маске инверсии выходов смысла не имеют и игнорируются.
+    /// </summary>
+    public ushort EffectiveOutputInvertMask => (ushort)(OutputInvertMask & EffectiveDirectionMask);
+
+    /// <summary>Физическое значение для OLAT по логическому состоянию выходов.</summary>
+    public ushort ToPhysicalOutputs(ushort logical) =>
+        (ushort)(logical ^ EffectiveOutputInvertMask);
 
     /// <summary>
     /// Подписи линий: что подключено к каждой из 16 линий («Насос», «Освещение» и т.п.).
@@ -86,6 +105,7 @@ public sealed class ChipConfig
             Mode = Mode,
             DirectionMask = DirectionMask,
             InvertMask = InvertMask,
+            OutputInvertMask = OutputInvertMask,
             OutputState = OutputState,
             LineLabels = new List<string>(LineLabels ?? new List<string>())
         };

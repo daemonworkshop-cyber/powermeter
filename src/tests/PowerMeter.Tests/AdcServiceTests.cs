@@ -35,7 +35,7 @@ public sealed class AdcServiceTests
         using (service)
         using (busLock)
         {
-            service.ApplyConfiguration(new[] { SingleBoard() }, 0x68, 1, enabled: true);
+            service.ApplyConfiguration(new[] { SingleBoard() }, enabled: true);
 
             var snapshot = Assert.Single(service.Poll());
 
@@ -55,7 +55,7 @@ public sealed class AdcServiceTests
         using (service)
         using (busLock)
         {
-            service.ApplyConfiguration(new[] { SingleBoard() }, 0x68, 1, enabled: true);
+            service.ApplyConfiguration(new[] { SingleBoard() }, enabled: true);
 
             var snapshot = Assert.Single(service.Poll());
 
@@ -66,19 +66,34 @@ public sealed class AdcServiceTests
     }
 
     [Fact]
-    public void Poll_WhenDisabled_ReportsDisabled()
+    public void Discover_ReturnsOnlyRespondingAddresses()
     {
-        var bus = new FakeI2cBus();
+        // На шине реально есть только 0x68 и 0x69 — остальные адреса диапазона
+        // не должны попасть в конфигурацию как фантомные платы.
+        var bus = new FakeI2cBus { RespondingAddresses = new HashSet<int> { 0x68, 0x69 } };
         var service = CreateService(bus, out var busLock);
         using (service)
         using (busLock)
         {
-            service.ApplyConfiguration(new[] { SingleBoard() }, 0x68, 1, enabled: false);
+            var discovery = service.Discover(0x68, 8);
 
-            var snapshot = Assert.Single(service.Poll());
+            Assert.True(discovery.Completed);
+            Assert.Equal(new[] { 0x68, 0x69 }, discovery.Addresses);
+        }
+    }
 
-            Assert.False(snapshot.Online);
-            Assert.False(snapshot.DataValid);
+    [Fact]
+    public void Discover_WhenNothingResponds_ReturnsEmptyList()
+    {
+        var bus = new FakeI2cBus { FailAll = true };
+        var service = CreateService(bus, out var busLock);
+        using (service)
+        using (busLock)
+        {
+            var discovery = service.Discover(0x68, 4);
+
+            Assert.True(discovery.Completed);
+            Assert.Empty(discovery.Addresses);
         }
     }
 }

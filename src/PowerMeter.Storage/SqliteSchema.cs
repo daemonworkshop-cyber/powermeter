@@ -16,6 +16,7 @@ internal static class SqliteSchema
             Mode          INTEGER NOT NULL DEFAULT 1,
             DirectionMask INTEGER NOT NULL DEFAULT 0,
             InvertMask    INTEGER NOT NULL DEFAULT 0,
+            OutputInvertMask INTEGER NOT NULL DEFAULT 0,
             OutputState   INTEGER NOT NULL DEFAULT 0,
             LineLabels    TEXT    NOT NULL DEFAULT '[]'
         );
@@ -94,6 +95,9 @@ internal static class SqliteSchema
 
         await EnsureColumnAsync(
             connection, "BoardChips", "LineLabels", "TEXT NOT NULL DEFAULT '[]'", cancellationToken).ConfigureAwait(false);
+
+        await EnsureColumnAsync(
+            connection, "BoardChips", "OutputInvertMask", "INTEGER NOT NULL DEFAULT 0", cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task EnsureColumnAsync(

@@ -3,11 +3,13 @@
 (function () {
     const form = document.getElementById('settings-form');
     const chipsHost = document.getElementById('chips');
+    const adcHost = document.getElementById('adc-settings');
     const channelsBody = document.getElementById('channels-body');
     const hint = document.getElementById('settings-hint');
 
     let settings = null;
     let chips = [];
+    let adcBoards = [];
     let channels = [];
 
     function field(id) {
@@ -93,12 +95,90 @@
                 bitRow(chip.directionMask, 'chip-direction', isInput) +
                 '<div class="muted" style="margin-top:8px">Инверсия входов</div>' +
                 bitRow(chip.invertMask, 'chip-invert', false) +
+                '<div class="muted" style="margin-top:8px">Инверсия выходов — плата реле с активным низким уровнем ' +
+                '(без неё реле замыкаются сразу после старта)' + (isInput ? ' — недоступно' : '') + '</div>' +
+                bitRow(chip.outputInvertMask, 'chip-outinvert', isInput) +
+                '<div class="actions" style="margin-top:8px">' +
+                '<button type="button" class="secondary small chip-invert-outputs"' + (isInput ? ' disabled' : '') + '>' +
+                'Инвертировать все выходы</button>' +
+                '</div>' +
                 '<div class="muted" style="margin-top:10px">Подписи линий — что подключено (видно на дашборде и в скаде)</div>' +
                 labelGrid(chip.lineLabels) +
                 '<div class="actions">' +
                 '<button type="button" class="small chip-save">Сохранить чип</button>' +
                 '<button type="button" class="secondary small chip-all-inputs"' + (isInput ? ' disabled' : '') + '>Все входы</button>' +
                 '<button type="button" class="secondary small chip-all-outputs"' + (isInput ? ' disabled' : '') + '>Все выходы</button>' +
+                '</div>' +
+                '</div>';
+        }).join('');
+    }
+
+    // Плата АЦП в настройках: параметры датчика и подписи каналов.
+    // На странице мониторинга остаются только показания.
+    function renderAdcSettings() {
+        if (!adcBoards || adcBoards.length === 0) {
+            adcHost.innerHTML = '<div class="empty">Платы АЦП не найдены. ' +
+                'Нажмите «Сканировать I2C» или проверьте питание и шлейф.</div>';
+            return;
+        }
+
+        const sensorNames = [
+            ['Thermistor', 'Терморезистор (NTC)'],
+            ['Resistance', 'Сопротивление'],
+            ['Voltage', 'Напряжение']
+        ];
+
+        adcHost.innerHTML = adcBoards.map(function (board) {
+            const config = board.config || {};
+            const sensorOptions = sensorNames.map(function (item) {
+                return '<option value="' + item[0] + '"' +
+                    (config.sensor === item[0] ? ' selected' : '') + '>' + item[1] + '</option>';
+            }).join('');
+
+            const resolutions = [12, 14, 16, 18].map(function (bits) {
+                return '<option value="' + bits + '"' +
+                    (Number(config.resolution) === bits ? ' selected' : '') + '>' + bits + ' бит</option>';
+            }).join('');
+
+            const gains = [1, 2, 4, 8].map(function (index) {
+                return '<option value="' + index + '"' +
+                    (Number(config.gain) === index ? ' selected' : '') + '>×' + index + '</option>';
+            }).join('');
+
+            const labels = (config.channelLabels || []).slice(0, 4).map(function (value, index) {
+                return '<label><span>К' + (index + 1) + '</span>' +
+                    '<input type="text" class="adc-label" data-channel="' + index + '" maxlength="32"' +
+                    ' placeholder="Подпись" value="' + escapeHtml(value || '') + '"></label>';
+            }).join('');
+
+            const status = !board.online
+                ? '<span class="badge error">нет связи</span>'
+                : board.dataValid
+                    ? '<span class="badge ok">онлайн</span>'
+                    : '<span class="badge warn">данные недостоверны</span>';
+
+            return '<div class="panel adc-panel" data-address="' + board.address + '">' +
+                '<div class="row-between">' +
+                '<div><strong>АЦП ' + chipAddress(board.address) + '</strong> ' + status +
+                (board.lastError ? ' <span class="muted">' + escapeHtml(board.lastError) + '</span>' : '') +
+                '</div>' +
+                '<label class="check"><input type="checkbox" class="adc-enabled"' +
+                (board.enabled ? ' checked' : '') + '> опрашивать</label>' +
+                '</div>' +
+                '<div class="adc-form">' +
+                '<label class="adc-field"><span>Датчик</span><select class="adc-sensor">' + sensorOptions + '</select></label>' +
+                '<label class="adc-field"><span>R0, Ом</span><input type="number" class="adc-referenceOhm" min="10" step="1" value="' + config.referenceOhm + '"></label>' +
+                '<label class="adc-field"><span>Коэффициент B</span><input type="number" class="adc-beta" min="100" step="1" value="' + config.beta + '"></label>' +
+                '<label class="adc-field"><span>Верхний резистор, Ом</span><input type="number" class="adc-seriesOhm" min="10" step="1" value="' + config.seriesOhm + '"></label>' +
+                '<label class="adc-field"><span>Питание делителя, В</span><input type="number" class="adc-supplyVoltage" min="0.5" step="0.1" value="' + config.supplyVoltage + '"></label>' +
+                '<label class="adc-field"><span>Опора АЦП, В</span><input type="number" class="adc-referenceVoltage" min="0.5" step="0.001" value="' + config.referenceVoltage + '"></label>' +
+                '<label class="adc-field"><span>Усиление</span><select class="adc-gain">' + gains + '</select></label>' +
+                '<label class="adc-field"><span>Разрядность</span><select class="adc-resolution">' + resolutions + '</select></label>' +
+                '</div>' +
+                '<div class="muted" style="margin-top:10px">Подписи каналов — видны на мониторинге и в скаде</div>' +
+                '<div class="adc-labels">' + labels + '</div>' +
+                '<div class="actions">' +
+                '<button type="button" class="small adc-save">Сохранить плату</button>' +
                 '</div>' +
                 '</div>';
         }).join('');
@@ -248,15 +328,18 @@
             const results = await Promise.all([
                 api.get('/api/settings'),
                 api.get('/api/boards'),
-                api.get('/api/channels')
+                api.get('/api/channels'),
+                api.get('/api/adc')
             ]);
 
             settings = results[0];
             chips = results[1].chips || [];
             channels = results[2] || [];
+            adcBoards = (results[3] && results[3].boards) || [];
 
             fillForm(settings);
             renderChips();
+            renderAdcSettings();
             renderChannels();
             hint.textContent = 'Настройки загружены';
         } catch (error) {
@@ -301,6 +384,64 @@
         }
     });
 
+    // Сохранение параметров платы АЦП.
+    adcHost.addEventListener('click', async function (event) {
+        const button = event.target.closest('.adc-save');
+        if (!button) {
+            return;
+        }
+
+        const panel = button.closest('.adc-panel');
+        const address = Number(panel.dataset.address);
+
+        const labels = [];
+        panel.querySelectorAll('.adc-label').forEach(function (input) {
+            labels[Number(input.dataset.channel)] = input.value.trim();
+        });
+
+        const body = {
+            enabled: panel.querySelector('.adc-enabled').checked,
+            sensor: panel.querySelector('.adc-sensor').value,
+            referenceOhm: Number(panel.querySelector('.adc-referenceOhm').value),
+            beta: Number(panel.querySelector('.adc-beta').value),
+            seriesOhm: Number(panel.querySelector('.adc-seriesOhm').value),
+            supplyVoltage: Number(panel.querySelector('.adc-supplyVoltage').value),
+            referenceVoltage: Number(panel.querySelector('.adc-referenceVoltage').value),
+            gain: Number(panel.querySelector('.adc-gain').value),
+            resolution: Number(panel.querySelector('.adc-resolution').value),
+            channelLabels: labels
+        };
+
+        button.disabled = true;
+        try {
+            await api.put('/api/adc/' + address, body);
+            toast('Плата АЦП ' + chipAddress(address) + ' сохранена', 'ok');
+            await load();
+        } catch (error) {
+            toast(error.message, 'error');
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    // Сканирование шины: подхватывает платы, подключённые на горячую.
+    document.getElementById('adc-scan').addEventListener('click', async function (event) {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            const result = await api.post('/api/adc/scan');
+            const found = Array.isArray(result && result.found) ? result.found : [];
+            toast(found.length > 0
+                ? 'Найдено плат АЦП: ' + found.length
+                : 'Платы АЦП не найдены', found.length > 0 ? 'ok' : 'error');
+            await load();
+        } catch (error) {
+            toast(error.message, 'error');
+        } finally {
+            button.disabled = false;
+        }
+    });
+
     chipsHost.addEventListener('click', async function (event) {
         const panel = event.target.closest('.panel[data-address]');
         if (!panel) {
@@ -323,6 +464,23 @@
             return;
         }
 
+        // Быстрое заполнение: все выходные линии активны низким уровнем.
+        if (event.target.classList.contains('chip-invert-outputs')) {
+            panel.querySelectorAll('.chip-direction').forEach(function (directionBox) {
+                if (!directionBox.checked) {
+                    return;
+                }
+
+                const pin = directionBox.dataset.pin;
+                panel.querySelectorAll('.chip-outinvert').forEach(function (invertBox) {
+                    if (invertBox.dataset.pin === pin) {
+                        invertBox.checked = true;
+                    }
+                });
+            });
+            return;
+        }
+
         if (!event.target.classList.contains('chip-save')) {
             return;
         }
@@ -337,6 +495,11 @@
             invertBits[Number(box.dataset.pin)] = box.checked;
         });
 
+        const outputInvertBits = [];
+        panel.querySelectorAll('.chip-outinvert').forEach(function (box) {
+            outputInvertBits[Number(box.dataset.pin)] = box.checked;
+        });
+
         const labels = [];
         panel.querySelectorAll('.chip-label').forEach(function (input) {
             labels[Number(input.dataset.pin)] = input.value.trim();
@@ -348,6 +511,7 @@
                 mode: panel.querySelector('.chip-mode').value,
                 directionMask: bitsToMask(directionBits),
                 invertMask: bitsToMask(invertBits),
+                outputInvertMask: bitsToMask(outputInvertBits),
                 lineLabels: labels
             });
             toast('Чип ' + chipAddress(address) + ' сохранён', 'ok');
@@ -370,10 +534,10 @@
         }
 
         const isInput = event.target.value === 'Input';
-        panel.querySelectorAll('.chip-direction').forEach(function (box) {
+        panel.querySelectorAll('.chip-direction, .chip-outinvert').forEach(function (box) {
             box.disabled = isInput;
         });
-        panel.querySelectorAll('.chip-all-inputs, .chip-all-outputs').forEach(function (button) {
+        panel.querySelectorAll('.chip-all-inputs, .chip-all-outputs, .chip-invert-outputs').forEach(function (button) {
             button.disabled = isInput;
         });
     });

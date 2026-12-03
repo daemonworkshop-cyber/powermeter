@@ -85,6 +85,21 @@ public static class AdcEndpoints
             });
         });
 
+        // Сканирование шины: список плат приводится к реально отвечающим,
+        // затем каждая опрашивается. Так подключённая на горячую плата
+        // появляется в интерфейсе без перезапуска службы.
+        app.MapPost("/api/adc/scan", async (
+            MeterConfiguration configuration,
+            AdcService adc,
+            MeterState state,
+            CancellationToken cancellationToken) =>
+        {
+            var found = await configuration.SyncAdcBoardsAsync(cancellationToken);
+            var snapshots = adc.Rescan();
+            state.SetAdcBoards(snapshots);
+            return Results.Ok(new { found, boards = snapshots });
+        });
+
         app.MapPost("/api/adc/rescan", (AdcService adc, MeterState state) =>
         {
             var snapshots = adc.Rescan();
@@ -98,8 +113,14 @@ public static class AdcEndpoints
             MeterConfiguration configuration,
             CancellationToken cancellationToken) =>
         {
-            var board = configuration.AdcBoards.FirstOrDefault(item => item.Address == address)
-                        ?? new AdcBoardConfig { Address = address };
+            // Плата должна быть найдена сканированием: конфигурация не создаёт
+            // записи для неотвечающих адресов, иначе они вернулись бы фантомами.
+            var board = configuration.AdcBoards.FirstOrDefault(item => item.Address == address);
+            if (board is null)
+                return Results.NotFound(new
+                {
+                    error = $"Плата АЦП 0x{address:X2} не найдена. Нажмите «Сканировать I2C» на странице плат."
+                });
 
             var copy = board.Clone();
 
@@ -134,16 +155,6 @@ public static class AdcEndpoints
                 copy.ChannelLabels = labels.ToList();
 
             copy.Normalize();
-
-            // Адрес должен попадать в настроенный диапазон: платы вне его сервис
-            // опроса не создаёт, и сохранённая запись молча пропала бы из интерфейса.
-            var range = configuration.Settings;
-            var lastAddress = range.AdcFirstAddress + range.AdcCount - 1;
-            if (copy.Address < range.AdcFirstAddress || copy.Address > lastAddress)
-                return Results.BadRequest(new
-                {
-                    error = $"Адрес платы АЦП должен быть в диапазоне 0x{range.AdcFirstAddress:X2}..0x{lastAddress:X2}"
-                });
 
             var saved = await configuration.SaveAdcBoardAsync(copy, cancellationToken);
             return Results.Ok(saved);

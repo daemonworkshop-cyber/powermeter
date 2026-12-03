@@ -28,10 +28,16 @@ public sealed class StorageInitializerService : IHostedService
         await _measurementRepository.InitializeAsync(cancellationToken);
         await _configuration.ReloadAsync(cancellationToken);
 
+        // Сканируем шину при запуске: в конфигурации остаются только реально
+        // отвечающие платы АЦП, фантомные адреса не занимают цикл опроса.
+        var adcFound = await _configuration.SyncAdcBoardsAsync(cancellationToken);
+
         _logger.LogInformation(
-            "Хранилище готово: каналов {Channels}, плат {Chips}",
+            "Хранилище готово: каналов {Channels}, плат {Chips}, плат АЦП {AdcBoards} (найдено {Found})",
             _configuration.Channels.Count,
-            _configuration.Settings.ChipCount);
+            _configuration.Settings.ChipCount,
+            _configuration.AdcBoards.Count,
+            adcFound.Count);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

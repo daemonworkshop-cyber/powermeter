@@ -46,28 +46,91 @@ public sealed class AdcService : IDisposable
         }
     }
 
-    /// <summary>Применяет конфигурацию: пересоздаёт список плат по адресам из настроек.</summary>
-    public void ApplyConfiguration(
-        IEnumerable<AdcBoardConfig> configs,
-        int firstAddress,
-        int count,
-        bool enabled)
+    /// <summary>
+    /// Применяет конфигурацию. Платы берутся ровно те, что есть в конфигурации:
+    /// список формируется сканированием шины, поэтому неотвечающих адресов здесь нет.
+    /// </summary>
+    public void ApplyConfiguration(IEnumerable<AdcBoardConfig> configs, bool enabled)
     {
         ThrowIfDisposed();
 
         _enabled = enabled;
         _boards.Clear();
 
-        // Тот же раскрыватель диапазона, что и в конфигурации: платы на адресах
-        // firstAddress..+count-1, поверх — сохранённые настройки.
-        foreach (var config in AdcBoardConfig.ExpandRange(configs, firstAddress, count))
-            _boards.Add(new AdcRuntime(config, new Mcp3424Chip(_bus, config.Address)));
+        foreach (var config in configs)
+        {
+            var copy = config.Clone();
+            copy.Normalize();
+            _boards.Add(new AdcRuntime(copy, new Mcp3424Chip(_bus, copy.Address)));
+        }
 
         _logger.LogInformation(
-            "Платы АЦП: {Count} адресов с 0x{First:X2}, опрос {State}",
+            "Платы АЦП: {Count} ({Addresses}), опрос {State}",
             _boards.Count,
-            firstAddress,
+            _boards.Count == 0
+                ? "нет"
+                : string.Join(", ", _boards.Select(board => $"0x{board.Config.Address:X2}")),
             enabled ? "включён" : "выключен");
+    }
+
+    /// <summary>
+    /// Сканирует диапазон адресов и возвращает те, на которых устройство ответило.
+    /// Именно этот список попадает в конфигурацию: фантомные платы не создаются,
+    /// иначе каждый неотвечающий адрес добавлял бы таймауты в каждый цикл опроса.
+    /// </summary>
+    public AdcDiscovery Discover(int firstAddress, int count)
+    {
+        ThrowIfDisposed();
+
+        // На машине без шины сканирование вернуло бы пустой список, и конфигурация
+        // плат была бы стёрта. Поэтому сначала проверяем, что шина вообще есть.
+        if (_bus is SystemDeviceI2cBus systemBus &&
+            !SystemDeviceI2cBus.ListBuses().Contains(systemBus.BusId))
+        {
+            _logger.LogWarning(
+                "Сканирование АЦП пропущено: шина /dev/i2c-{BusId} недоступна, конфигурация плат не изменена",
+                systemBus.BusId);
+            return AdcDiscovery.NotPerformed();
+        }
+
+        if (!_busLock.Wait(LockTimeoutMs))
+        {
+            _logger.LogWarning("Сканирование плат АЦП пропущено: шина I2C занята");
+            return AdcDiscovery.NotPerformed();
+        }
+
+        var found = new List<int>(Math.Max(count, 0));
+
+        try
+        {
+            for (var index = 0; index < count; index++)
+            {
+                var address = firstAddress + index;
+                try
+                {
+                    if (_bus.Probe(address))
+                        found.Add(address);
+                }
+                catch (Exception ex)
+                {
+                    // Сбой на одном адресе не должен отменять сканирование остальных.
+                    _logger.LogDebug(ex, "Сканирование АЦП: адрес 0x{Address:X2} не ответил", address);
+                }
+            }
+        }
+        finally
+        {
+            _busLock.Release();
+        }
+
+        _logger.LogInformation(
+            "Сканирование АЦП 0x{First:X2}..0x{Last:X2}: найдено {Count} ({Addresses})",
+            firstAddress,
+            firstAddress + count - 1,
+            found.Count,
+            found.Count == 0 ? "нет" : string.Join(", ", found.Select(address => $"0x{address:X2}")));
+
+        return new AdcDiscovery(true, found);
     }
 
     /// <summary>Опрашивает включённые платы. Возвращает снимки; ошибка одной платы не роняет остальные.</summary>

@@ -33,7 +33,8 @@ public sealed record ChipSnapshot(
     string? LastError,
     DateTimeOffset UpdatedAt,
     GpioChipMode Mode = GpioChipMode.Output,
-    IReadOnlyList<string>? LineLabels = null)
+    IReadOnlyList<string>? LineLabels = null,
+    ushort OutputInvertMask = 0)
 {
     /// <summary>Подпись линии или пустая строка, если она не задана.</summary>
     public string GetLabel(int pin) =>

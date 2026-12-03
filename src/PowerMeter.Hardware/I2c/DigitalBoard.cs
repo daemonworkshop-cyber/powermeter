@@ -32,7 +32,7 @@ public sealed class DigitalBoard : IDigitalBoard
         var chip = _chips.FirstOrDefault(c => c.Config.Address == address)
                    ?? throw new InvalidOperationException($"Чип 0x{address:X2} не входит в плату {BoardId}.");
 
-        chip.Chip.WriteOutputs(value);
+        chip.Chip.WriteOutputs(value, chip.Config.EffectiveOutputInvertMask);
         chip.Config.OutputState = value;
         chip.Outputs = value;
     }

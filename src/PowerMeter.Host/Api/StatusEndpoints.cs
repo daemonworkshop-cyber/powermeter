@@ -12,6 +12,7 @@ public sealed record ChipUpdateRequest(
     GpioChipMode? Mode,
     ushort? DirectionMask,
     ushort? InvertMask,
+    ushort? OutputInvertMask,
     ushort? OutputState,
     string[]? LineLabels);
 
@@ -74,6 +75,7 @@ public static class StatusEndpoints
                         Mode = config.Mode,
                         DirectionMask = config.DirectionMask,
                         InvertMask = config.InvertMask,
+                        OutputInvertMask = config.OutputInvertMask,
                         LineLabels = config.LineLabels
                     }
                     : chip)
@@ -127,6 +129,9 @@ public static class StatusEndpoints
 
         if (request.InvertMask is ushort invert)
             chip.InvertMask = invert;
+
+        if (request.OutputInvertMask is ushort outputInvert)
+            chip.OutputInvertMask = outputInvert;
 
         if (request.OutputState is ushort output)
             chip.OutputState = output;

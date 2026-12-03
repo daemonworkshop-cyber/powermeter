@@ -81,6 +81,7 @@ internal sealed class ChipRuntime
             error,
             UpdatedAt,
             Config.Mode,
-            Config.LineLabels);
+            Config.LineLabels,
+            Config.OutputInvertMask);
     }
 }

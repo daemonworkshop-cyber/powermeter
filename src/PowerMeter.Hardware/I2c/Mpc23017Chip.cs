@@ -49,8 +49,10 @@ public sealed class Mpc23017Chip
 
         // В режиме «только чтение» выходы не используются: держим защёлку в нуле,
         // чтобы при случайном переводе линии в выход не поднять её высоко.
-        var outputs = config.Mode == GpioChipMode.Input ? (ushort)0 : config.OutputState;
-        WritePair(RegisterOlatA, outputs);
+        // На плате с активным низким уровнем нулевая защёлка включает все реле,
+        // поэтому инверсия применяется и здесь, а не только при переключении.
+        var logical = config.Mode == GpioChipMode.Input ? (ushort)0 : config.OutputState;
+        WritePair(RegisterOlatA, config.ToPhysicalOutputs(logical));
     }
 
     /// <summary>
@@ -114,9 +116,14 @@ public sealed class Mpc23017Chip
         return (ushort)(buffer[0] | (buffer[1] << 8));
     }
 
-    public void WriteOutputs(ushort value)
+    /// <summary>
+    /// Записывает логическое состояние выходов. <paramref name="outputInvertMask"/> —
+    /// линии с активным низким уровнем: для них физический уровень инвертируется,
+    /// иначе «выключенное» реле на такой плате осталось бы замкнутым.
+    /// </summary>
+    public void WriteOutputs(ushort value, ushort outputInvertMask = 0)
     {
-        WritePair(RegisterOlatA, value);
+        WritePair(RegisterOlatA, (ushort)(value ^ outputInvertMask));
     }
 
     /// <summary>Запись пары регистров A/B одной транзакцией (SEQOP = 0).</summary>

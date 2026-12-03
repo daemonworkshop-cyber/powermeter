@@ -125,7 +125,7 @@ public sealed class BoardService : IDisposable
                         c.Config.Address, c.BoardId, c.Slot, false, c.Config.Enabled,
                         0, c.Config.OutputState,
                         c.Config.DirectionMask, c.Config.InvertMask, "I2C отключён в настройках", now,
-                        c.Config.Mode, c.Config.LineLabels))
+                        c.Config.Mode, c.Config.LineLabels, c.Config.OutputInvertMask))
                     .ToArray();
                 Snapshots = offline;
                 return Snapshots;
@@ -285,7 +285,7 @@ public sealed class BoardService : IDisposable
                 chip.Initialized = true;
             }
 
-            chip.Chip.WriteOutputs(writable);
+            chip.Chip.WriteOutputs(writable, chip.Config.EffectiveOutputInvertMask);
             chip.Config.OutputState = writable;
             chip.Outputs = writable;
             chip.Online = true;

@@ -157,6 +157,19 @@ public sealed class AdcBoardConfig
 }
 
 /// <summary>
+/// Результат сканирования адресов АЦП.
+/// <para>
+/// <see cref="Completed"/> = false означает, что шина была недоступна целиком
+/// (нет <c>/dev/i2c-N</c>, нет прав). В этом случае конфигурацию плат менять нельзя:
+/// иначе пустой результат сканирования удалил бы настроенные платы.
+/// </para>
+/// </summary>
+public sealed record AdcDiscovery(bool Completed, IReadOnlyList<int> Addresses)
+{
+    public static AdcDiscovery NotPerformed() => new(false, Array.Empty<int>());
+}
+
+/// <summary>
 /// Показание одного канала платы АЦП.
 /// Числовые поля nullable: null означает «значение не применимо или не сосчитано»
 /// (обрыв, насыщение входа, не температурный датчик). NaN и бесконечность сюда
