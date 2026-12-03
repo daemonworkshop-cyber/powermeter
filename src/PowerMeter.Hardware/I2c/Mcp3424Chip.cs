@@ -40,11 +40,16 @@ public sealed class Mcp3424Chip
                     ? Mcp3424Codec.ResistanceToTemperature(resistance, config)
                     : null;
 
-                // Null здесь — не ошибка чтения, а «величина не считается»:
-                // так помечается насыщение входа у сопротивления/напряжения.
-                var error = resistance is null && config.Sensor != AdcSensorKind.Voltage
-                    ? "Вход в насыщении: проверьте делитель и усиление"
-                    : null;
+                // Null здесь — не ошибка шины, а «величина не считается»:
+                // насыщение входа, отсутствие сигнала или температура вне диапазона.
+                string? error = null;
+                if (config.Sensor != AdcSensorKind.Voltage)
+                {
+                    if (resistance is null)
+                        error = DescribeInputProblem(voltage, config);
+                    else if (config.Sensor == AdcSensorKind.Thermistor && temperature is null)
+                        error = "Температура вне рабочего диапазона: проверьте тип датчика (R0, B) и делитель";
+                }
 
                 readings.Add(new AdcChannelSnapshot(
                     channel,
@@ -95,4 +100,23 @@ public sealed class Mcp3424Chip
 
     /// <summary>Проверяет, отвечает ли плата на своём адресе.</summary>
     public bool Probe() => _bus.Probe(_address);
+
+    /// <summary>
+    /// Объясняет, почему с входа нельзя сосчитать сопротивление: в рабочем
+    /// делителе напряжение всегда положительное и меньше питания. Частые причины
+    /// видны прямо по уровню, поэтому текст конкретный, а не «ошибка чтения».
+    /// </summary>
+    private static string DescribeInputProblem(double voltage, AdcBoardConfig config)
+    {
+        if (voltage < 0)
+            return "Отрицательное напряжение на входе: проверьте общий провод (IN−) и подключение датчика";
+
+        if (voltage <= 0)
+            return "Нет сигнала на входе: проверьте датчик и питание делителя";
+
+        if (voltage >= config.SupplyVoltage)
+            return "Вход в насыщении: проверьте делитель, питание и усиление";
+
+        return "Недостоверное значение: проверьте датчик и делитель";
+    }
 }

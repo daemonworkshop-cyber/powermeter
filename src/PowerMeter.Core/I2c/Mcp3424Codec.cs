@@ -9,6 +9,12 @@ namespace PowerMeter.Core.I2c;
 /// </summary>
 public static class Mcp3424Codec
 {
+    /// <summary>Нижняя граница достоверной температуры, °C.</summary>
+    public const double MinTemperatureC = -60;
+
+    /// <summary>Верхняя граница достоверной температуры, °C.</summary>
+    public const double MaxTemperatureC = 250;
+
     /// <summary>Сколько байт читать за одну конверсию (данные + байт конфигурации).</summary>
     public static int ReadLength(int resolution) => resolution == 18 ? 4 : 3;
 
@@ -94,8 +100,12 @@ public static class Mcp3424Codec
         var upper = config.SeriesOhm;
         var supply = config.SupplyVoltage;
 
+        // Ноль и отрицательное напряжение недостоверны: в рабочем делителе
+        // на входе всегда есть положительное смещение. Ноль — закоротка или
+        // нет питания делителя, минус — не подключён общий провод (IN−).
+        // Раньше здесь возвращался 0, и интерфейс показывал «0 Ом» без причины.
         if (voltage <= 0)
-            return 0;
+            return null;
 
         // Напряжение на входе не может быть больше питания — делитель не сходится.
         if (voltage >= supply)
@@ -125,6 +135,12 @@ public static class Mcp3424Codec
 
         // Защита от вырожденных значений: датчик оборван или замкнут.
         if (double.IsNaN(temperature) || double.IsInfinity(temperature))
+            return null;
+
+        // Малое, но ненулевое напряжение на входе даёт сопротивление в единицы Ом
+        // и температуру в тысячи градусов. В щите таких значений не бывает,
+        // поэтому вне рабочего диапазона считаем замер недостоверным.
+        if (temperature < MinTemperatureC || temperature > MaxTemperatureC)
             return null;
 
         return temperature;

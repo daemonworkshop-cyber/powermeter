@@ -79,13 +79,25 @@ public sealed class Mcp3424CodecTests
 
     [Theory]
     [InlineData(1.65, 10000.0, 3.3, 10000.0)]
-    [InlineData(0.0, 10000.0, 3.3, 0.0)]
+    [InlineData(0.165, 10000.0, 3.3, 526.3)]
     public void VoltageToResistance_UsesDivider(double voltage, double series, double supply, double expected)
     {
         var config = new AdcBoardConfig { SeriesOhm = series, SupplyVoltage = supply };
         var actual = Mcp3424Codec.VoltageToResistance(voltage, config);
         Assert.NotNull(actual);
-        Assert.Equal(expected, actual.Value, 6);
+        Assert.Equal(expected, actual.Value, 1);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-0.128)]
+    [InlineData(-2.048)]
+    public void VoltageToResistance_NoSignal_ReturnsNull(double voltage)
+    {
+        // Ноль — закоротка или нет питания делителя, минус — не подключён IN−.
+        // Отдаём null, чтобы интерфейс показал причину, а не «0 Ом».
+        var config = new AdcBoardConfig { SeriesOhm = 10000, SupplyVoltage = 3.3 };
+        Assert.Null(Mcp3424Codec.VoltageToResistance(voltage, config));
     }
 
     [Fact]
@@ -114,6 +126,18 @@ public sealed class Mcp3424CodecTests
         var config = new AdcBoardConfig { ReferenceOhm = 10000, Beta = 3950 };
         Assert.Null(Mcp3424Codec.ResistanceToTemperature(null, config));
         Assert.Null(Mcp3424Codec.ResistanceToTemperature(0, config));
+    }
+
+    [Theory]
+    [InlineData(1.0)]      // почти закоротка: тысячи градусов
+    [InlineData(0.06)]
+    public void ResistanceToTemperature_Implausible_ReturnsNull(double resistance)
+    {
+        // Малое ненулевое напряжение даёт единицы Ом и температуру в тысячи градусов.
+        // Такое значение недостоверно и не должно попадать в интерфейс и скаду.
+        var config = new AdcBoardConfig { ReferenceOhm = 10000, Beta = 3950 };
+        var temperature = Mcp3424Codec.ResistanceToTemperature(resistance, config);
+        Assert.True(temperature is null, $"Ожидался null, получено {temperature}");
     }
 
     [Fact]
