@@ -47,6 +47,7 @@ public static class SettingsEndpoints
 
         app.MapGet("/api/modbus/map", () => Results.Ok(new
         {
+            documentation = "MODBUS.md — полная таблица, адреса в десятичной системе",
             holdingRegisters = new
             {
                 service = "0x0000-0x000F",
@@ -58,8 +59,8 @@ public static class SettingsEndpoints
                 {
                     "+0 V x10 (0.1 В)",
                     "+1 I x10 (0.1 А)",
-                    "+2 P x10 (10 Вт, int16)",
-                    "+3 Q x10 (10 вар, int16)",
+                    "+2 P x10 (0.1 Вт, int16)",
+                    "+3 Q x10 (0.1 вар, int16)",
                     "+4 PF x1000 (int16)",
                     "+5 F x100 (0.01 Гц)",
                     "+6 статус: bit0 данные, bit1 устарело, bit2 нет данных",
