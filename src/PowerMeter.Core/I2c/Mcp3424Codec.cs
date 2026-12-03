@@ -83,37 +83,51 @@ public static class Mcp3424Codec
     /// Пересчёт напряжения на входе делителя в сопротивление датчика.
     /// Датчик подключён между входом и землёй, сверху — <see cref="AdcBoardConfig.SeriesOhm"/>
     /// к <see cref="AdcBoardConfig.SupplyVoltage"/>.
+    /// Возвращает null, если вход в насыщении: считать сопротивление нельзя,
+    /// а NaN/бесконечность нельзя писать в JSON и в скаду.
     /// </summary>
-    public static double VoltageToResistance(double voltage, AdcBoardConfig config)
+    public static double? VoltageToResistance(double voltage, AdcBoardConfig config)
     {
+        if (double.IsNaN(voltage))
+            return null;
+
         var upper = config.SeriesOhm;
         var supply = config.SupplyVoltage;
 
-        // Напряжение на входе не может быть больше питания: зажим защищает от деления
-        // на ноль и от выбросов около верхней границы.
         if (voltage <= 0)
             return 0;
+
+        // Напряжение на входе не может быть больше питания — делитель не сходится.
         if (voltage >= supply)
-            return double.PositiveInfinity;
+            return null;
 
         return upper * voltage / (supply - voltage);
     }
 
     /// <summary>
     /// Температура терморезистора по модели B-параметра:
-    /// 1/T = 1/T0 + ln(R/R0)/B. Возвращает °C.
+    /// 1/T = 1/T0 + ln(R/R0)/B. Возвращает °C или null, если расчёт невозможен.
     /// </summary>
-    public static double ResistanceToTemperature(double resistanceOhm, AdcBoardConfig config)
+    public static double? ResistanceToTemperature(double? resistanceOhm, AdcBoardConfig config)
     {
-        if (resistanceOhm <= 0 || double.IsInfinity(resistanceOhm) || double.IsNaN(resistanceOhm))
-            return double.NaN;
+        if (resistanceOhm is not double resistance)
+            return null;
+
+        if (resistance <= 0 || double.IsInfinity(resistance) || double.IsNaN(resistance))
+            return null;
 
         const double referenceKelvin = 298.15; // 25 °C
-        var inverseKelvin = 1.0 / referenceKelvin + Math.Log(resistanceOhm / config.ReferenceOhm) / config.Beta;
+        var inverseKelvin = 1.0 / referenceKelvin + Math.Log(resistance / config.ReferenceOhm) / config.Beta;
         if (inverseKelvin <= 0)
-            return double.NaN;
+            return null;
 
-        return 1.0 / inverseKelvin - 273.15;
+        var temperature = 1.0 / inverseKelvin - 273.15;
+
+        // Защита от вырожденных значений: датчик оборван или замкнут.
+        if (double.IsNaN(temperature) || double.IsInfinity(temperature))
+            return null;
+
+        return temperature;
     }
 
     /// <summary>Напряжение на входе, при котором достижима максимальная точность.</summary>

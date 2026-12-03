@@ -80,18 +80,40 @@ public sealed class Mcp3424CodecTests
     [Theory]
     [InlineData(1.65, 10000.0, 3.3, 10000.0)]
     [InlineData(0.0, 10000.0, 3.3, 0.0)]
-    [InlineData(3.3, 10000.0, 3.3, double.PositiveInfinity)]
     public void VoltageToResistance_UsesDivider(double voltage, double series, double supply, double expected)
     {
         var config = new AdcBoardConfig { SeriesOhm = series, SupplyVoltage = supply };
-        Assert.Equal(expected, Mcp3424Codec.VoltageToResistance(voltage, config), 6);
+        var actual = Mcp3424Codec.VoltageToResistance(voltage, config);
+        Assert.NotNull(actual);
+        Assert.Equal(expected, actual.Value, 6);
+    }
+
+    [Fact]
+    public void VoltageToResistance_SaturatedInput_ReturnsNull()
+    {
+        // Вход не может быть выше питания делителя: вместо бесконечности — null,
+        // иначе NaN/Infinity попадут в JSON и сломают интерфейс и скаду.
+        var config = new AdcBoardConfig { SeriesOhm = 10000, SupplyVoltage = 3.3 };
+        Assert.Null(Mcp3424Codec.VoltageToResistance(3.3, config));
+        Assert.Null(Mcp3424Codec.VoltageToResistance(4.0, config));
     }
 
     [Fact]
     public void ResistanceToTemperature_AtNominalResistance_IsTwentyFive()
     {
         var config = new AdcBoardConfig { ReferenceOhm = 10000, Beta = 3950 };
-        Assert.Equal(25.0, Mcp3424Codec.ResistanceToTemperature(10000, config), 3);
+        var temperature = Mcp3424Codec.ResistanceToTemperature(10000, config);
+        Assert.NotNull(temperature);
+        Assert.Equal(25.0, temperature.Value, 3);
+    }
+
+    [Fact]
+    public void ResistanceToTemperature_OutOfRange_ReturnsNull()
+    {
+        // Обрыв (null) и нулевое сопротивление не дают температуры: null, а не NaN.
+        var config = new AdcBoardConfig { ReferenceOhm = 10000, Beta = 3950 };
+        Assert.Null(Mcp3424Codec.ResistanceToTemperature(null, config));
+        Assert.Null(Mcp3424Codec.ResistanceToTemperature(0, config));
     }
 
     [Fact]

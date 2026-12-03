@@ -47,6 +47,11 @@ const api = {
 const numberFormat = new Intl.NumberFormat('ru-RU');
 
 function fmt(value, digits) {
+    // null/undefined — это «значения нет» (обрыв, насыщение входа, не тот датчик),
+    // показываем прочерк, а не ноль: Number(null) === 0 и ввёл бы в заблуждение.
+    if (value === null || value === undefined) {
+        return '—';
+    }
     const number = Number(value);
     if (!Number.isFinite(number)) {
         return '—';
@@ -55,6 +60,9 @@ function fmt(value, digits) {
 }
 
 function fmtInt(value) {
+    if (value === null || value === undefined) {
+        return '—';
+    }
     const number = Number(value);
     return Number.isFinite(number) ? numberFormat.format(Math.round(number)) : '—';
 }

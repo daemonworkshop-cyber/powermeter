@@ -109,6 +109,37 @@ public sealed class AdcBoardConfig
         ChannelLabels = normalized;
     }
 
+    /// <summary>
+    /// Раскрывает сохранённые конфигурации в полный список плат диапазона
+    /// <paramref name="firstAddress"/>..+<paramref name="count"/>-1: для адресов без
+    /// сохранённой записи подставляется конфигурация по умолчанию. Общая точка
+    /// для сервиса опроса и для API, иначе health и страница показывают разное.
+    /// </summary>
+    public static IReadOnlyList<AdcBoardConfig> ExpandRange(
+        IEnumerable<AdcBoardConfig>? saved,
+        int firstAddress,
+        int count)
+    {
+        var byAddress = (saved ?? Array.Empty<AdcBoardConfig>())
+            .GroupBy(board => board.Address)
+            .ToDictionary(group => group.Key, group => group.Last().Clone());
+
+        var result = new List<AdcBoardConfig>(Math.Max(count, 0));
+
+        for (var index = 0; index < count; index++)
+        {
+            var address = firstAddress + index;
+            var config = byAddress.TryGetValue(address, out var existing)
+                ? existing
+                : new AdcBoardConfig { Address = address };
+
+            config.Normalize();
+            result.Add(config);
+        }
+
+        return result;
+    }
+
     public AdcBoardConfig Clone() => new()
     {
         Address = Address,
@@ -125,13 +156,18 @@ public sealed class AdcBoardConfig
     };
 }
 
-/// <summary>Показание одного канала платы АЦП.</summary>
+/// <summary>
+/// Показание одного канала платы АЦП.
+/// Числовые поля nullable: null означает «значение не применимо или не сосчитано»
+/// (обрыв, насыщение входа, не температурный датчик). NaN и бесконечность сюда
+/// не попадают — они не сериализуются в JSON и ломают интерфейс и скаду.
+/// </summary>
 public sealed record AdcChannelSnapshot(
     int Channel,
     string Label,
-    double Voltage,
-    double ResistanceOhm,
-    double TemperatureC,
+    double? Voltage,
+    double? ResistanceOhm,
+    double? TemperatureC,
     string? Error)
 {
     /// <summary>Канал вернул осмысленное значение.</summary>

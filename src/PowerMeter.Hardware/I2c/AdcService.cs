@@ -55,23 +55,13 @@ public sealed class AdcService : IDisposable
     {
         ThrowIfDisposed();
 
-        var byAddress = configs
-            .GroupBy(board => board.Address)
-            .ToDictionary(group => group.Key, group => group.Last().Clone());
-
         _enabled = enabled;
         _boards.Clear();
 
-        for (var index = 0; index < count; index++)
-        {
-            var address = firstAddress + index;
-            var config = byAddress.TryGetValue(address, out var existing)
-                ? existing
-                : new AdcBoardConfig { Address = address, Enabled = true };
-
-            config.Normalize();
-            _boards.Add(new AdcRuntime(config, new Mcp3424Chip(_bus, address)));
-        }
+        // Тот же раскрыватель диапазона, что и в конфигурации: платы на адресах
+        // firstAddress..+count-1, поверх — сохранённые настройки.
+        foreach (var config in AdcBoardConfig.ExpandRange(configs, firstAddress, count))
+            _boards.Add(new AdcRuntime(config, new Mcp3424Chip(_bus, config.Address)));
 
         _logger.LogInformation(
             "Платы АЦП: {Count} адресов с 0x{First:X2}, опрос {State}",
@@ -103,58 +93,56 @@ public sealed class AdcService : IDisposable
             return Snapshots;
         }
 
+        var result = new List<AdcBoardSnapshot>(_boards.Count);
+
+        foreach (var board in _boards)
+            result.Add(PollBoard(board));
+
+        Snapshots = result;
+        return Snapshots;
+    }
+
+    /// <summary>
+    /// Опрашивает одну плату, беря блокировку шины только на неё: конверсия
+    /// 18-бит занимает ~267 мс на канал, и полный круг по восьми платам держал бы
+    /// шину секундами, не давая опросить платы реле.
+    /// </summary>
+    private AdcBoardSnapshot PollBoard(AdcRuntime board)
+    {
+        if (!board.Config.Enabled)
+            return board.Snapshot = AdcBoardSnapshot.Disabled(board.Config);
+
         if (!_busLock.Wait(LockTimeoutMs))
-        {
-            _logger.LogWarning("Опрос плат АЦП пропущен: шина I2C занята");
-            return Snapshots;
-        }
+            return board.Snapshot = AdcBoardSnapshot.Failed(board.Config, "Шина I2C занята платами реле");
 
         try
         {
-            var result = new List<AdcBoardSnapshot>(_boards.Count);
+            var channels = board.Chip.ReadAll(board.Config);
+            var valid = channels.Any(channel => channel.Valid);
 
-            foreach (var board in _boards)
-            {
-                if (!board.Config.Enabled)
-                {
-                    board.Snapshot = AdcBoardSnapshot.Disabled(board.Config);
-                    result.Add(board.Snapshot);
-                    continue;
-                }
+            board.Snapshot = new AdcBoardSnapshot(
+                board.Config.Address,
+                valid,
+                true,
+                board.Config.Sensor,
+                channels,
+                valid ? null : channels.FirstOrDefault(channel => channel.Error is not null)?.Error,
+                DateTimeOffset.UtcNow);
 
-                try
-                {
-                    var channels = board.Chip.ReadAll(board.Config);
-                    var valid = channels.Any(channel => channel.Valid);
-
-                    board.Snapshot = new AdcBoardSnapshot(
-                        board.Config.Address,
-                        valid,
-                        true,
-                        board.Config.Sensor,
-                        channels,
-                        valid ? null : channels.FirstOrDefault(channel => channel.Error is not null)?.Error,
-                        DateTimeOffset.UtcNow);
-
-                    board.LastError = valid ? null : board.Snapshot.LastError;
-                }
-                catch (Exception ex)
-                {
-                    board.LastError = ex.Message;
-                    board.Snapshot = AdcBoardSnapshot.Failed(board.Config, ex.Message);
-                    _logger.LogWarning(ex, "Плата АЦП 0x{Address:X2}: ошибка опроса", board.Config.Address);
-                }
-
-                result.Add(board.Snapshot);
-            }
-
-            Snapshots = result;
-            return Snapshots;
+            board.LastError = valid ? null : board.Snapshot.LastError;
+        }
+        catch (Exception ex)
+        {
+            board.LastError = ex.Message;
+            board.Snapshot = AdcBoardSnapshot.Failed(board.Config, ex.Message);
+            _logger.LogWarning(ex, "Плата АЦП 0x{Address:X2}: ошибка опроса", board.Config.Address);
         }
         finally
         {
             _busLock.Release();
         }
+
+        return board.Snapshot;
     }
 
     /// <summary>Сбрасывает открытые устройства, чтобы следующий опрос пересоздал их (после замены платы).</summary>

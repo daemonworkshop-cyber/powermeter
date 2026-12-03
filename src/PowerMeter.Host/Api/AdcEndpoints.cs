@@ -133,8 +133,15 @@ public static class AdcEndpoints
 
             copy.Normalize();
 
-            if (copy.Address is < 0x08 or > 0x77)
-                return Results.BadRequest(new { error = "Адрес платы АЦП должен быть 0x08..0x77" });
+            // Адрес должен попадать в настроенный диапазон: платы вне его сервис
+            // опроса не создаёт, и сохранённая запись молча пропала бы из интерфейса.
+            var range = configuration.Settings;
+            var lastAddress = range.AdcFirstAddress + range.AdcCount - 1;
+            if (copy.Address < range.AdcFirstAddress || copy.Address > lastAddress)
+                return Results.BadRequest(new
+                {
+                    error = $"Адрес платы АЦП должен быть в диапазоне 0x{range.AdcFirstAddress:X2}..0x{lastAddress:X2}"
+                });
 
             var saved = await configuration.SaveAdcBoardAsync(copy, cancellationToken);
             return Results.Ok(saved);

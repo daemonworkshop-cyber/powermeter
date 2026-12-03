@@ -51,8 +51,22 @@ public sealed class MeterConfiguration
     /// </summary>
     public IReadOnlyList<ChipConfig> Chips => Volatile.Read(ref _chips);
 
-    /// <summary>Конфигурация плат АЦП (MCP3424) из БД.</summary>
-    public IReadOnlyList<AdcBoardConfig> AdcBoards => Volatile.Read(ref _adcBoards);
+    /// <summary>
+    /// Эффективная конфигурация плат АЦП: адреса <c>AdcFirstAddress..+AdcCount-1</c>,
+    /// поверх — сохранённые в БД записи. Раскрывается так же, как в сервисе опроса,
+    /// иначе health и страница плат показывали бы разное число плат.
+    /// </summary>
+    public IReadOnlyList<AdcBoardConfig> AdcBoards
+    {
+        get
+        {
+            var settings = Settings;
+            return AdcBoardConfig.ExpandRange(
+                Volatile.Read(ref _adcBoards),
+                settings.AdcFirstAddress,
+                settings.AdcCount);
+        }
+    }
 
     public long Version => Interlocked.Read(ref _version);
 

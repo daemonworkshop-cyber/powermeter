@@ -38,7 +38,13 @@ public sealed class Mcp3424Chip
                 var resistance = Mcp3424Codec.VoltageToResistance(voltage, config);
                 var temperature = config.Sensor == AdcSensorKind.Thermistor
                     ? Mcp3424Codec.ResistanceToTemperature(resistance, config)
-                    : double.NaN;
+                    : null;
+
+                // Null здесь — не ошибка чтения, а «величина не считается»:
+                // так помечается насыщение входа у сопротивления/напряжения.
+                var error = resistance is null && config.Sensor != AdcSensorKind.Voltage
+                    ? "Вход в насыщении: проверьте делитель и усиление"
+                    : null;
 
                 readings.Add(new AdcChannelSnapshot(
                     channel,
@@ -46,16 +52,16 @@ public sealed class Mcp3424Chip
                     voltage,
                     resistance,
                     temperature,
-                    null));
+                    error));
             }
             catch (Exception ex)
             {
                 readings.Add(new AdcChannelSnapshot(
                     channel,
                     label,
-                    double.NaN,
-                    double.NaN,
-                    double.NaN,
+                    null,
+                    null,
+                    null,
                     ex.Message));
             }
         }
