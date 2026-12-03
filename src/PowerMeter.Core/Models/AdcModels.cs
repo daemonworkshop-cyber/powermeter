@@ -161,6 +161,11 @@ public sealed class AdcBoardConfig
 /// Числовые поля nullable: null означает «значение не применимо или не сосчитано»
 /// (обрыв, насыщение входа, не температурный датчик). NaN и бесконечность сюда
 /// не попадают — они не сериализуются в JSON и ломают интерфейс и скаду.
+/// <para>
+/// <see cref="IoError"/> отличает сбой обмена по шине от недостоверного значения:
+/// без него плата, которая вообще не отвечает, выглядит как исправная, но
+/// с «насыщением входа», и в интерфейсе пропадает разница между причинами.
+/// </para>
 /// </summary>
 public sealed record AdcChannelSnapshot(
     int Channel,
@@ -168,16 +173,27 @@ public sealed record AdcChannelSnapshot(
     double? Voltage,
     double? ResistanceOhm,
     double? TemperatureC,
-    string? Error)
+    string? Error,
+    bool IoError = false)
 {
     /// <summary>Канал вернул осмысленное значение.</summary>
     public bool Valid => Error is null;
 }
 
-/// <summary>Состояние платы АЦП на момент последнего опроса.</summary>
+/// <summary>
+/// Состояние платы АЦП на момент последнего опроса.
+/// <para>
+/// <see cref="Online"/> — плата ответила по шине I2C (транзакция прошла).
+/// <see cref="DataValid"/> — хотя бы один канал дал осмысленное значение.
+/// Это разные вещи: исправная плата с неподключённым датчиком остаётся
+/// <c>Online = true</c> при <c>DataValid = false</c>, иначе в интерфейсе
+/// «нет связи» и «вход в насыщении» выглядят одинаково.
+/// </para>
+/// </summary>
 public sealed record AdcBoardSnapshot(
     int Address,
     bool Online,
+    bool DataValid,
     bool Enabled,
     AdcSensorKind Sensor,
     IReadOnlyList<AdcChannelSnapshot> Channels,
@@ -186,8 +202,9 @@ public sealed record AdcBoardSnapshot(
 {
     public static AdcBoardSnapshot Disabled(AdcBoardConfig config) => new(
         config.Address,
-        false,
-        false,
+        Online: false,
+        DataValid: false,
+        Enabled: false,
         config.Sensor,
         Array.Empty<AdcChannelSnapshot>(),
         "Отключена в настройках",
@@ -195,7 +212,8 @@ public sealed record AdcBoardSnapshot(
 
     public static AdcBoardSnapshot Failed(AdcBoardConfig config, string error) => new(
         config.Address,
-        false,
+        Online: false,
+        DataValid: false,
         config.Enabled,
         config.Sensor,
         Array.Empty<AdcChannelSnapshot>(),

@@ -111,8 +111,11 @@ public sealed class MeterState
 
     public void SetAdcBoards(IReadOnlyList<AdcBoardSnapshot> boards) => Volatile.Write(ref _adcBoards, boards);
 
-    /// <summary>Сколько плат АЦП отвечает.</summary>
+    /// <summary>Сколько плат АЦП отвечает по шине.</summary>
     public int OnlineAdcBoards => AdcBoards.Count(board => board.Online);
+
+    /// <summary>Сколько плат АЦП отдаёт осмысленные значения хотя бы по одному каналу.</summary>
+    public int ValidAdcBoards => AdcBoards.Count(board => board.DataValid);
 
     public void SetSourceHealth(MeasurementSourceHealth health) => Volatile.Write(ref _source, health);
 

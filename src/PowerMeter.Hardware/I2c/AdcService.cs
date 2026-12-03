@@ -83,7 +83,8 @@ public sealed class AdcService : IDisposable
             Snapshots = _boards
                 .Select(board => new AdcBoardSnapshot(
                     board.Config.Address,
-                    false,
+                    Online: false,
+                    DataValid: false,
                     board.Config.Enabled,
                     board.Config.Sensor,
                     Array.Empty<AdcChannelSnapshot>(),
@@ -120,13 +121,22 @@ public sealed class AdcService : IDisposable
             var channels = board.Chip.ReadAll(board.Config);
             var valid = channels.Any(channel => channel.Valid);
 
+            // «На связи» — хотя бы один канал обменялся с платой без сбоя шины.
+            // Если все четыре упали с I/O-ошибкой, платы на адресе нет, и это
+            // именно «нет связи», а не «датчик не подключён».
+            var responded = channels.Any(channel => !channel.IoError);
+
             board.Snapshot = new AdcBoardSnapshot(
                 board.Config.Address,
-                valid,
-                true,
+                Online: responded,
+                DataValid: valid,
+                Enabled: true,
                 board.Config.Sensor,
                 channels,
-                valid ? null : channels.FirstOrDefault(channel => channel.Error is not null)?.Error,
+                valid
+                    ? null
+                    : channels.FirstOrDefault(channel => !channel.IoError && channel.Error is not null)?.Error
+                      ?? channels.FirstOrDefault(channel => channel.Error is not null)?.Error,
                 DateTimeOffset.UtcNow);
 
             board.LastError = valid ? null : board.Snapshot.LastError;

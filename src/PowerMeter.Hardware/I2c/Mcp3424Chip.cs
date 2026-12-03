@@ -61,13 +61,16 @@ public sealed class Mcp3424Chip
             }
             catch (Exception ex)
             {
+                // Сбой обмена: плата не ответила на этом канале. Помечаем отдельно,
+                // иначе сервис отличит «нет связи» от «вход в насыщении» только по тексту.
                 readings.Add(new AdcChannelSnapshot(
                     channel,
                     label,
                     null,
                     null,
                     null,
-                    ex.Message));
+                    ex.Message,
+                    IoError: true));
             }
         }
 

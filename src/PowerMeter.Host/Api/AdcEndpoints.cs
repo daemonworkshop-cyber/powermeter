@@ -51,7 +51,8 @@ public static class AdcEndpoints
                     ? live
                     : new AdcBoardSnapshot(
                         address,
-                        false,
+                        Online: false,
+                        DataValid: false,
                         config.Enabled,
                         config.Sensor,
                         Array.Empty<AdcChannelSnapshot>(),
@@ -62,6 +63,7 @@ public static class AdcEndpoints
                 {
                     address,
                     online = snapshot.Online,
+                    dataValid = snapshot.DataValid,
                     enabled = config.Enabled,
                     sensor = config.Sensor,
                     lastError = snapshot.LastError,

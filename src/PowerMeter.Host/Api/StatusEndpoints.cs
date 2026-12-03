@@ -42,6 +42,7 @@ public static class StatusEndpoints
                 chipsOnline = state.OnlineChips,
                 chipsTotal = settings.ChipCount,
                 adcOnline = state.OnlineAdcBoards,
+                adcValid = state.ValidAdcBoards,
                 adcTotal = configuration.AdcBoards.Count(board => board.Enabled),
                 channels = configuration.Channels.Count(static channel => channel.Enabled),
                 database = repository.DatabasePath,

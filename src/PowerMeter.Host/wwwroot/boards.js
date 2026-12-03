@@ -178,7 +178,9 @@
 
         const boards = payload.boards || [];
         const online = boards.filter(function (board) { return board.online; }).length;
-        const scanText = 'онлайн ' + online + ' из ' + boards.length;
+        const valid = boards.filter(function (board) { return board.online && board.dataValid; }).length;
+        const scanText = 'на связи ' + online + ' из ' + boards.length +
+            (online > valid ? ' · достоверных ' + valid : '');
 
         adcHint.textContent = payload.enabled
             ? scanText + ' · опрос каждые ' + payload.pollIntervalMs + ' мс' +
@@ -191,6 +193,7 @@
             return [
                 board.address,
                 board.online,
+                board.dataValid,
                 board.enabled,
                 board.sensor,
                 board.lastError,
@@ -224,9 +227,14 @@
                 return adcChannelCell(channel, board.sensor);
             }).join('');
 
-            const status = board.online
-                ? '<span class="badge ok">онлайн</span>'
-                : '<span class="badge error">нет связи</span>';
+            // Плата на связи и данные осмысленны — зелёный.
+            // На связи, но входы в насыщении/датчик не подключён — жёлтый,
+            // это неотличимо от «нет связи», если свести оба случая к одному бейджу.
+            const status = !board.online
+                ? '<span class="badge error">нет связи</span>'
+                : board.dataValid
+                    ? '<span class="badge ok">онлайн</span>'
+                    : '<span class="badge warn">данные недостоверны</span>';
             const disabled = board.enabled ? '' : ' <span class="badge warn">отключена</span>';
 
             return '<div class="adc-card" data-address="' + board.address + '">' +
