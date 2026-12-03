@@ -77,6 +77,15 @@
                     <input type="number" id="chipCount" name="chipCount" min="1" max="8">
                 </div>
                 <div class="field">
+                    <label for="adcFirstAddress">Первый адрес АЦП (0x68 = 104)</label>
+                    <input type="number" id="adcFirstAddress" name="adcFirstAddress" min="8" max="119">
+                    <span class="hint">Платы MCP3424 с датчиками температуры занимают адреса 0x68–0x6F. Параметры датчиков задаются на странице «Платы».</span>
+                </div>
+                <div class="field">
+                    <label for="adcCount">Количество адресов АЦП</label>
+                    <input type="number" id="adcCount" name="adcCount" min="1" max="8">
+                </div>
+                <div class="field">
                     <label for="i2cBusId">Номер шины I2C (-1 = автоопределение)</label>
                     <input type="number" id="i2cBusId" name="i2cBusId" min="-1" max="20">
                     <span class="hint">Авто: перебрать доступные шины и выбрать ту, где отвечает плата. Платы реле подключены к физическим 27/28 — это I2C0 (i2c_vc), на Raspberry Pi OS обычно шина 11. Список шин: «i2cdetect -l». Применяется после перезапуска службы.</span>
@@ -93,6 +102,7 @@
 
             <div class="actions">
                 <label class="check"><input type="checkbox" id="i2cEnabled" name="i2cEnabled"> Опрашивать I2C</label>
+                <label class="check"><input type="checkbox" id="adcEnabled" name="adcEnabled"> Опрашивать АЦП (датчики температуры)</label>
                 <label class="check"><input type="checkbox" id="modbusEnabled" name="modbusEnabled"> Включить Modbus TCP</label>
             </div>
 

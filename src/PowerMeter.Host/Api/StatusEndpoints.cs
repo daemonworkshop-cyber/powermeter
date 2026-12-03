@@ -41,6 +41,8 @@ public static class StatusEndpoints
                 readErrors = state.ReadErrors,
                 chipsOnline = state.OnlineChips,
                 chipsTotal = settings.ChipCount,
+                adcOnline = state.OnlineAdcBoards,
+                adcTotal = configuration.AdcBoards.Count(board => board.Enabled),
                 channels = configuration.Channels.Count(static channel => channel.Enabled),
                 database = repository.DatabasePath,
                 activeChannel = state.GetProbe()

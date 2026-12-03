@@ -1,0 +1,121 @@
+using PowerMeter.Core.Models;
+
+namespace PowerMeter.Core.I2c;
+
+/// <summary>
+/// Чистая логика MCP3424: сборка байта конфигурации, декодирование кодов АЦП
+/// и пересчёт напряжения в сопротивление/температуру. Вынесено из драйвера,
+/// чтобы проверялось тестами без железа.
+/// </summary>
+public static class Mcp3424Codec
+{
+    /// <summary>Сколько байт читать за одну конверсию (данные + байт конфигурации).</summary>
+    public static int ReadLength(int resolution) => resolution == 18 ? 4 : 3;
+
+    /// <summary>
+    /// Байт конфигурации для одного замера (one-shot).
+    /// Биты 6-5 — канал, бит 4 — режим (0 = one-shot), биты 3-2 — разрядность,
+    /// биты 1-0 — усиление.
+    /// </summary>
+    public static byte BuildConfig(int channel, int resolution, int gain)
+    {
+        if (channel is < 0 or > 3)
+            throw new ArgumentOutOfRangeException(nameof(channel), "Канал MCP3424 должен быть 0..3");
+
+        var resolutionBits = resolution switch
+        {
+            12 => 0b00,
+            14 => 0b01,
+            16 => 0b10,
+            18 => 0b11,
+            _ => throw new ArgumentOutOfRangeException(nameof(resolution), "Разрядность: 12, 14, 16 или 18")
+        };
+
+        var gainBits = gain switch
+        {
+            1 => 0b00,
+            2 => 0b01,
+            4 => 0b10,
+            8 => 0b11,
+            _ => throw new ArgumentOutOfRangeException(nameof(gain), "Усиление: 1, 2, 4 или 8")
+        };
+
+        // Бит 7 (RDY) при записи должен быть 0: это признак «начать конверсию».
+        return (byte)((channel << 5) | (resolutionBits << 2) | gainBits);
+    }
+
+    /// <summary>
+    /// Декодирует ответ АЦП в вольты. Учитывает знак (двухдополнительный код)
+    /// и масштаб: ±ReferenceVoltage / Gain на полной шкале.
+    /// </summary>
+    public static double DecodeVoltage(ReadOnlySpan<byte> data, int resolution, double referenceVoltage, int gain)
+    {
+        if (gain <= 0)
+            throw new ArgumentOutOfRangeException(nameof(gain));
+
+        var bits = resolution switch
+        {
+            12 => 12,
+            14 => 14,
+            16 => 16,
+            18 => 18,
+            _ => throw new ArgumentOutOfRangeException(nameof(resolution))
+        };
+
+        var needed = ReadLength(bits);
+        if (data.Length < needed)
+            throw new ArgumentException($"Нужно {needed} байт ответа для {bits} бит, получено {data.Length}", nameof(data));
+
+        var raw = bits == 18
+            ? (data[0] << 16) | (data[1] << 8) | data[2]
+            : (data[0] << 8) | data[1];
+
+        var signBit = 1 << (bits - 1);
+        if ((raw & signBit) != 0)
+            raw -= 1 << bits;
+
+        // Шаг кванта: полная шкала ±ReferenceVoltage/Gain на 2^(bits-1) отсчётов.
+        var lsb = referenceVoltage / gain / (1 << (bits - 1));
+        return raw * lsb;
+    }
+
+    /// <summary>
+    /// Пересчёт напряжения на входе делителя в сопротивление датчика.
+    /// Датчик подключён между входом и землёй, сверху — <see cref="AdcBoardConfig.SeriesOhm"/>
+    /// к <see cref="AdcBoardConfig.SupplyVoltage"/>.
+    /// </summary>
+    public static double VoltageToResistance(double voltage, AdcBoardConfig config)
+    {
+        var upper = config.SeriesOhm;
+        var supply = config.SupplyVoltage;
+
+        // Напряжение на входе не может быть больше питания: зажим защищает от деления
+        // на ноль и от выбросов около верхней границы.
+        if (voltage <= 0)
+            return 0;
+        if (voltage >= supply)
+            return double.PositiveInfinity;
+
+        return upper * voltage / (supply - voltage);
+    }
+
+    /// <summary>
+    /// Температура терморезистора по модели B-параметра:
+    /// 1/T = 1/T0 + ln(R/R0)/B. Возвращает °C.
+    /// </summary>
+    public static double ResistanceToTemperature(double resistanceOhm, AdcBoardConfig config)
+    {
+        if (resistanceOhm <= 0 || double.IsInfinity(resistanceOhm) || double.IsNaN(resistanceOhm))
+            return double.NaN;
+
+        const double referenceKelvin = 298.15; // 25 °C
+        var inverseKelvin = 1.0 / referenceKelvin + Math.Log(resistanceOhm / config.ReferenceOhm) / config.Beta;
+        if (inverseKelvin <= 0)
+            return double.NaN;
+
+        return 1.0 / inverseKelvin - 273.15;
+    }
+
+    /// <summary>Напряжение на входе, при котором достижима максимальная точность.</summary>
+    public static double FullScaleVoltage(double referenceVoltage, int gain) => referenceVoltage / gain;
+}

@@ -26,10 +26,13 @@
         field('inputDebounceMs').value = value.inputDebounceMs;
         field('firstBoardAddress').value = value.firstBoardAddress;
         field('chipCount').value = value.chipCount;
+        field('adcFirstAddress').value = value.adcFirstAddress;
+        field('adcCount').value = value.adcCount;
         field('i2cBusId').value = value.i2cBusId;
         field('modbusPort').value = value.modbusPort;
         field('modbusUnitId').value = value.modbusUnitId;
         field('i2cEnabled').checked = Boolean(value.i2cEnabled);
+        field('adcEnabled').checked = Boolean(value.adcEnabled);
         field('modbusEnabled').checked = Boolean(value.modbusEnabled);
     }
 
@@ -277,10 +280,13 @@
             inputDebounceMs: Number(field('inputDebounceMs').value),
             firstBoardAddress: Number(field('firstBoardAddress').value),
             chipCount: Number(field('chipCount').value),
+            adcFirstAddress: Number(field('adcFirstAddress').value),
+            adcCount: Number(field('adcCount').value),
             i2cBusId: Number(field('i2cBusId').value),
             modbusPort: Number(field('modbusPort').value),
             modbusUnitId: Number(field('modbusUnitId').value),
             i2cEnabled: field('i2cEnabled').checked,
+            adcEnabled: field('adcEnabled').checked,
             modbusEnabled: field('modbusEnabled').checked
         });
 

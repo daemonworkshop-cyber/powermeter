@@ -1,0 +1,168 @@
+namespace PowerMeter.Core.Models;
+
+/// <summary>Что измеряет плата АЦП на каждом канале.</summary>
+public enum AdcSensorKind
+{
+    /// <summary>Терморезистор в делителе с <see cref="AdcBoardConfig.SeriesOhm"/>.</summary>
+    Thermistor = 0,
+
+    /// <summary>Просто сопротивление (тот же делитель, но без пересчёта в градусы).</summary>
+    Resistance = 1,
+
+    /// <summary>Напряжение на входе канала, вольт.</summary>
+    Voltage = 2
+}
+
+/// <summary>
+/// Конфигурация платы на MCP3424 (4-канальный АЦП 18 бит).
+/// Платы сидят на адресах 0x68..0x6F и читают датчики температуры
+/// (термосопротивления) через делитель с верхним резистором.
+/// </summary>
+public sealed class AdcBoardConfig
+{
+    /// <summary>Каналов на MCP3424.</summary>
+    public const int ChannelCount = 4;
+
+    /// <summary>Предельная длина подписи: длинные не влезают в карточку и скаду.</summary>
+    public const int MaxLabelLength = 32;
+
+    /// <summary>Разрешённые разрядности MCP3424.</summary>
+    public static readonly int[] SupportedResolutions = { 12, 14, 16, 18 };
+
+    /// <summary>Разрешённые коэффициенты усиления (PGA) MCP3424.</summary>
+    public static readonly int[] SupportedGains = { 1, 2, 4, 8 };
+
+    /// <summary>Адрес на шине I2C (0x68..0x6F).</summary>
+    public int Address { get; set; } = 0x68;
+
+    /// <summary>Плата опрашивается сервисом.</summary>
+    public bool Enabled { get; set; } = true;
+
+    public AdcSensorKind Sensor { get; set; } = AdcSensorKind.Thermistor;
+
+    /// <summary>Сопротивление терморезистора при 25 °C (R0), Ом.</summary>
+    public double ReferenceOhm { get; set; } = 10000.0;
+
+    /// <summary>Коэффициент B терморезистора (например 3950).</summary>
+    public double Beta { get; set; } = 3950.0;
+
+    /// <summary>Верхний резистор делителя, Ом. Датчик подключён между входом и землёй.</summary>
+    public double SeriesOhm { get; set; } = 10000.0;
+
+    /// <summary>Напряжение питания делителя, В (обычно 3.3).</summary>
+    public double SupplyVoltage { get; set; } = 3.3;
+
+    /// <summary>Внутренняя опорная на МКП3424, В.</summary>
+    public double ReferenceVoltage { get; set; } = 2.048;
+
+    /// <summary>Усиление PGA: 1, 2, 4 или 8. Диапазон входа = ±ReferenceVoltage / Gain.</summary>
+    public int Gain { get; set; } = 1;
+
+    /// <summary>Разрядность: 12, 14, 16 или 18 бит. 18 бит — самое точное и самое медленное.</summary>
+    public int Resolution { get; set; } = 16;
+
+    /// <summary>Подписи четырёх каналов («Подача», «Обратка», …).</summary>
+    public List<string> ChannelLabels { get; set; } = new();
+
+    /// <summary>Подпись канала или пустая строка.</summary>
+    public string GetLabel(int channel) =>
+        channel >= 0 && channel < ChannelLabels.Count ? ChannelLabels[channel] : string.Empty;
+
+    /// <summary>Время одной конверсии, мс. Нужно для планирования опроса.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double ConversionTimeMs => Resolution switch
+    {
+        12 => 1000.0 / 240.0,
+        14 => 1000.0 / 60.0,
+        16 => 1000.0 / 15.0,
+        _ => 1000.0 / 3.75
+    };
+
+    /// <summary>Минимальный интервал полного опроса платы (4 канала + запас), мс.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int MinimumPollIntervalMs => (int)Math.Ceiling(ConversionTimeMs * ChannelCount * 1.1);
+
+    /// <summary>Приводит значения к допустимым: адрес, разрядность, усиление, сопротивления, подписи.</summary>
+    public void Normalize()
+    {
+        if (Address is < 0x08 or > 0x77) Address = 0x68;
+        if (!SupportedResolutions.Contains(Resolution)) Resolution = 16;
+        if (!SupportedGains.Contains(Gain)) Gain = 1;
+
+        if (ReferenceOhm is < 10 or > 10_000_000) ReferenceOhm = 10000;
+        if (Beta is < 100 or > 20000) Beta = 3950;
+        if (SeriesOhm is < 10 or > 10_000_000) SeriesOhm = 10000;
+        if (SupplyVoltage is < 0.5 or > 30) SupplyVoltage = 3.3;
+        if (ReferenceVoltage is < 0.5 or > 5) ReferenceVoltage = 2.048;
+
+        ChannelLabels ??= new List<string>();
+        var normalized = new List<string>(ChannelCount);
+        for (var channel = 0; channel < ChannelCount; channel++)
+        {
+            var source = channel < ChannelLabels.Count ? ChannelLabels[channel] : null;
+            var value = (source ?? string.Empty).Trim();
+            if (value.Length > MaxLabelLength)
+                value = value[..MaxLabelLength];
+            normalized.Add(value);
+        }
+
+        ChannelLabels = normalized;
+    }
+
+    public AdcBoardConfig Clone() => new()
+    {
+        Address = Address,
+        Enabled = Enabled,
+        Sensor = Sensor,
+        ReferenceOhm = ReferenceOhm,
+        Beta = Beta,
+        SeriesOhm = SeriesOhm,
+        SupplyVoltage = SupplyVoltage,
+        ReferenceVoltage = ReferenceVoltage,
+        Gain = Gain,
+        Resolution = Resolution,
+        ChannelLabels = new List<string>(ChannelLabels ?? new List<string>())
+    };
+}
+
+/// <summary>Показание одного канала платы АЦП.</summary>
+public sealed record AdcChannelSnapshot(
+    int Channel,
+    string Label,
+    double Voltage,
+    double ResistanceOhm,
+    double TemperatureC,
+    string? Error)
+{
+    /// <summary>Канал вернул осмысленное значение.</summary>
+    public bool Valid => Error is null;
+}
+
+/// <summary>Состояние платы АЦП на момент последнего опроса.</summary>
+public sealed record AdcBoardSnapshot(
+    int Address,
+    bool Online,
+    bool Enabled,
+    AdcSensorKind Sensor,
+    IReadOnlyList<AdcChannelSnapshot> Channels,
+    string? LastError,
+    DateTimeOffset UpdatedAt)
+{
+    public static AdcBoardSnapshot Disabled(AdcBoardConfig config) => new(
+        config.Address,
+        false,
+        false,
+        config.Sensor,
+        Array.Empty<AdcChannelSnapshot>(),
+        "Отключена в настройках",
+        DateTimeOffset.UtcNow);
+
+    public static AdcBoardSnapshot Failed(AdcBoardConfig config, string error) => new(
+        config.Address,
+        false,
+        config.Enabled,
+        config.Sensor,
+        Array.Empty<AdcChannelSnapshot>(),
+        error,
+        DateTimeOffset.UtcNow);
+}

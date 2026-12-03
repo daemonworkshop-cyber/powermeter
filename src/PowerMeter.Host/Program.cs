@@ -38,7 +38,11 @@ builder.Services.AddSingleton<IPublisher, NullPublisher>();
 builder.Services.AddSingleton<II2cBus>(sp => CreateI2cBus(
     bootstrap,
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("PowerMeter.Hardware.I2c")));
+
+// Один семафор шины на всех: платы реле и платы АЦП не могут опрашиваться одновременно.
+builder.Services.AddSingleton<I2cBusLock>();
 builder.Services.AddSingleton<BoardService>();
+builder.Services.AddSingleton<AdcService>();
 
 builder.Services.AddSingleton<NodeMeasurementSource>();
 builder.Services.AddSingleton<SimulatedMeasurementSource>();
@@ -47,6 +51,7 @@ builder.Services.AddSingleton<MeasurementSourceProvider>();
 builder.Services.AddSingleton(sp => new MeterConfiguration(
     sp.GetRequiredService<IConfigRepository>(),
     sp.GetRequiredService<BoardService>(),
+    sp.GetRequiredService<AdcService>(),
     sp.GetRequiredService<MeterState>(),
     bootstrap,
     sp.GetRequiredService<ILogger<MeterConfiguration>>()));
@@ -56,6 +61,7 @@ builder.Services.AddSingleton<GpioDiagnosticsService>();
 
 builder.Services.AddHostedService<StorageInitializerService>();
 builder.Services.AddHostedService<BoardPollingService>();
+builder.Services.AddHostedService<AdcPollingService>();
 builder.Services.AddHostedService<MeasurementScheduler>();
 builder.Services.AddHostedService<MeasurementWriterService>();
 builder.Services.AddHostedService<ModbusTcpService>();
@@ -67,6 +73,7 @@ app.UseStaticFiles();
 
 app.MapStatusEndpoints();
 app.MapRelayEndpoints();
+app.MapAdcEndpoints();
 app.MapChannelEndpoints();
 app.MapMeasurementEndpoints();
 app.MapSettingsEndpoints();

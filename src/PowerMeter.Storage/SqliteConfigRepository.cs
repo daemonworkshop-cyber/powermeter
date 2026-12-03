@@ -384,6 +384,7 @@ public sealed class SqliteConfigRepository : IConfigRepository
         MeterSettings settings,
         IReadOnlyList<ChipConfig> chips,
         IReadOnlyList<ChannelConfig> channels,
+        IReadOnlyList<AdcBoardConfig>? adcBoards = null,
         CancellationToken cancellationToken = default)
     {
         var normalizedSettings = settings.Clone().Normalize();
@@ -406,7 +407,9 @@ public sealed class SqliteConfigRepository : IConfigRepository
         await using (var clear = connection.CreateCommand())
         {
             clear.Transaction = transaction;
-            clear.CommandText = "DELETE FROM Channels; DELETE FROM BoardChips;";
+            clear.CommandText = adcBoards is null
+                ? "DELETE FROM Channels; DELETE FROM BoardChips;"
+                : "DELETE FROM Channels; DELETE FROM BoardChips; DELETE FROM AdcBoards;";
             await clear.ExecuteNonQueryAsync(cancellationToken);
         }
 
@@ -426,6 +429,21 @@ public sealed class SqliteConfigRepository : IConfigRepository
             command.Parameters.AddWithValue("$output", chip.OutputState & 0xFFFF);
             command.Parameters.AddWithValue("$labels", SerializeLabels(chip));
             await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        if (adcBoards is not null)
+        {
+            foreach (var source in adcBoards)
+            {
+                var board = source.Clone();
+                board.Normalize();
+
+                await using var adcCommand = connection.CreateCommand();
+                adcCommand.Transaction = transaction;
+                adcCommand.CommandText = AdcInsertSql;
+                AddAdcParameters(adcCommand, board);
+                await adcCommand.ExecuteNonQueryAsync(cancellationToken);
+            }
         }
 
         foreach (var source in channels)
@@ -461,6 +479,116 @@ public sealed class SqliteConfigRepository : IConfigRepository
         }
 
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private const string AdcInsertSql = """
+        INSERT INTO AdcBoards (Address, Enabled, Sensor, ReferenceOhm, Beta, SeriesOhm,
+                               SupplyVoltage, ReferenceVoltage, Gain, Resolution, ChannelLabels)
+        VALUES ($address, $enabled, $sensor, $r0, $beta, $series, $supply, $vref, $gain, $resolution, $labels)
+        ON CONFLICT(Address) DO UPDATE SET
+            Enabled          = excluded.Enabled,
+            Sensor           = excluded.Sensor,
+            ReferenceOhm     = excluded.ReferenceOhm,
+            Beta             = excluded.Beta,
+            SeriesOhm        = excluded.SeriesOhm,
+            SupplyVoltage    = excluded.SupplyVoltage,
+            ReferenceVoltage = excluded.ReferenceVoltage,
+            Gain             = excluded.Gain,
+            Resolution       = excluded.Resolution,
+            ChannelLabels    = excluded.ChannelLabels;
+        """;
+
+    public async Task<IReadOnlyList<AdcBoardConfig>> GetAdcBoardsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Address, Enabled, Sensor, ReferenceOhm, Beta, SeriesOhm,
+                   SupplyVoltage, ReferenceVoltage, Gain, Resolution, ChannelLabels
+            FROM AdcBoards ORDER BY Address;
+            """;
+
+        var result = new List<AdcBoardConfig>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var board = new AdcBoardConfig
+            {
+                Address = reader.GetInt32(0),
+                Enabled = reader.GetInt32(1) != 0,
+                Sensor = (AdcSensorKind)reader.GetInt32(2),
+                ReferenceOhm = reader.GetDouble(3),
+                Beta = reader.GetDouble(4),
+                SeriesOhm = reader.GetDouble(5),
+                SupplyVoltage = reader.GetDouble(6),
+                ReferenceVoltage = reader.GetDouble(7),
+                Gain = reader.GetInt32(8),
+                Resolution = reader.GetInt32(9),
+                ChannelLabels = DeserializeLabels(reader.IsDBNull(10) ? null : reader.GetString(10))
+            };
+
+            board.Normalize();
+            result.Add(board);
+        }
+
+        return result;
+    }
+
+    public async Task SaveAdcBoardAsync(AdcBoardConfig board, CancellationToken cancellationToken = default)
+    {
+        var normalized = board.Clone();
+        normalized.Normalize();
+
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = AdcInsertSql;
+        AddAdcParameters(command, normalized);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<AdcBoardConfig>> SaveAdcBoardsAsync(
+        IReadOnlyList<AdcBoardConfig> boards,
+        CancellationToken cancellationToken = default)
+    {
+        if (boards.Count == 0)
+            return Array.Empty<AdcBoardConfig>();
+
+        var saved = new List<AdcBoardConfig>(boards.Count);
+
+        await using var connection = await SqliteSchema.OpenAsync(_connectionString, cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+        foreach (var source in boards)
+        {
+            var board = source.Clone();
+            board.Normalize();
+
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = AdcInsertSql;
+            AddAdcParameters(command, board);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+            saved.Add(board);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return saved;
+    }
+
+    private static void AddAdcParameters(SqliteCommand command, AdcBoardConfig board)
+    {
+        board.Normalize();
+        command.Parameters.AddWithValue("$address", board.Address);
+        command.Parameters.AddWithValue("$enabled", board.Enabled ? 1 : 0);
+        command.Parameters.AddWithValue("$sensor", (int)board.Sensor);
+        command.Parameters.AddWithValue("$r0", board.ReferenceOhm);
+        command.Parameters.AddWithValue("$beta", board.Beta);
+        command.Parameters.AddWithValue("$series", board.SeriesOhm);
+        command.Parameters.AddWithValue("$supply", board.SupplyVoltage);
+        command.Parameters.AddWithValue("$vref", board.ReferenceVoltage);
+        command.Parameters.AddWithValue("$gain", board.Gain);
+        command.Parameters.AddWithValue("$resolution", board.Resolution);
+        command.Parameters.AddWithValue("$labels", JsonSerializer.Serialize(board.ChannelLabels, JsonOptions));
     }
 
     public async Task SaveRelayStateAsync(

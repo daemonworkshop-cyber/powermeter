@@ -30,14 +30,26 @@ public interface IConfigRepository
 
     Task SaveChipOutputAsync(int address, ushort outputState, CancellationToken cancellationToken = default);
 
+    /// <summary>Конфигурация плат АЦП (MCP3424, датчики температуры).</summary>
+    Task<IReadOnlyList<AdcBoardConfig>> GetAdcBoardsAsync(CancellationToken cancellationToken = default);
+
+    Task SaveAdcBoardAsync(AdcBoardConfig board, CancellationToken cancellationToken = default);
+
+    /// <summary>Сохраняет несколько плат АЦП одной транзакцией (массовая правка из настроек).</summary>
+    Task<IReadOnlyList<AdcBoardConfig>> SaveAdcBoardsAsync(
+        IReadOnlyList<AdcBoardConfig> boards,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Заменяет настройки, чипы и каналы одной транзакцией — используется импортом конфигурации.
     /// История измерений не затрагивается: каналы с совпадающими Id сохраняют свои записи.
+    /// Платы АЦП заменяются, только если список передан.
     /// </summary>
     Task ReplaceAllAsync(
         MeterSettings settings,
         IReadOnlyList<ChipConfig> chips,
         IReadOnlyList<ChannelConfig> channels,
+        IReadOnlyList<AdcBoardConfig>? adcBoards = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>Фиксирует фактическое состояние линии реле (журнал Relays).</summary>

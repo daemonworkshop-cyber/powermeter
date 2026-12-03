@@ -13,6 +13,7 @@ public sealed class MeterConfiguration
 {
     private readonly IConfigRepository _repository;
     private readonly BoardService _boards;
+    private readonly AdcService _adc;
     private readonly MeterState _state;
     private readonly MeterSettings _bootstrap;
     private readonly ILogger<MeterConfiguration> _logger;
@@ -20,17 +21,20 @@ public sealed class MeterConfiguration
     private MeterSettings _settings;
     private IReadOnlyList<ChannelConfig> _channels = Array.Empty<ChannelConfig>();
     private IReadOnlyList<ChipConfig> _chips = Array.Empty<ChipConfig>();
+    private IReadOnlyList<AdcBoardConfig> _adcBoards = Array.Empty<AdcBoardConfig>();
     private long _version;
 
     public MeterConfiguration(
         IConfigRepository repository,
         BoardService boards,
+        AdcService adc,
         MeterState state,
         MeterSettings bootstrap,
         ILogger<MeterConfiguration> logger)
     {
         _repository = repository;
         _boards = boards;
+        _adc = adc;
         _state = state;
         _bootstrap = bootstrap.Clone();
         _settings = bootstrap.Clone();
@@ -47,6 +51,9 @@ public sealed class MeterConfiguration
     /// </summary>
     public IReadOnlyList<ChipConfig> Chips => Volatile.Read(ref _chips);
 
+    /// <summary>Конфигурация плат АЦП (MCP3424) из БД.</summary>
+    public IReadOnlyList<AdcBoardConfig> AdcBoards => Volatile.Read(ref _adcBoards);
+
     public long Version => Interlocked.Read(ref _version);
 
     public async Task ReloadAsync(CancellationToken cancellationToken = default)
@@ -56,10 +63,12 @@ public sealed class MeterConfiguration
 
         var channels = await _repository.GetChannelsAsync(cancellationToken);
         var chips = await _repository.GetChipsAsync(cancellationToken);
+        var adcBoards = await _repository.GetAdcBoardsAsync(cancellationToken);
 
         Volatile.Write(ref _settings, settings);
         Volatile.Write(ref _channels, channels);
         Volatile.Write(ref _chips, chips);
+        Volatile.Write(ref _adcBoards, adcBoards);
         Interlocked.Increment(ref _version);
 
         _boards.ApplyConfiguration(
@@ -69,6 +78,13 @@ public sealed class MeterConfiguration
             settings.I2cEnabled,
             settings.InputDebounceSamples,
             settings.InputDebounceMs);
+
+        _adc.ApplyConfiguration(
+            adcBoards,
+            settings.AdcFirstAddress,
+            settings.AdcCount,
+            settings.I2cEnabled && settings.AdcEnabled);
+
         _state.BumpConfigVersion();
     }
 
@@ -125,6 +141,22 @@ public sealed class MeterConfiguration
         return chip;
     }
 
+    /// <summary>Сохраняет настройки одной платы АЦП и сразу применяет их к опросу.</summary>
+    public async Task<AdcBoardConfig> SaveAdcBoardAsync(AdcBoardConfig board, CancellationToken cancellationToken = default)
+    {
+        var normalized = board.Clone();
+        normalized.Normalize();
+
+        await _repository.SaveAdcBoardAsync(normalized, cancellationToken);
+        await ReloadAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Плата АЦП 0x{Address:X2}: сохранена (датчик {Sensor}, R0 {R0} Ом, B {Beta})",
+            normalized.Address, normalized.Sensor, normalized.ReferenceOhm, normalized.Beta);
+
+        return normalized;
+    }
+
     /// <summary>
     /// Снимок конфигурации для файла экспорта.
     /// Пути к базе и драйверам не сохраняются: они привязаны к конкретной машине.
@@ -139,6 +171,7 @@ public sealed class MeterConfiguration
 
         var chips = await _repository.GetChipsAsync(cancellationToken);
         var channels = await _repository.GetChannelsAsync(cancellationToken);
+        var adcBoards = await _repository.GetAdcBoardsAsync(cancellationToken);
 
         return new ConfigBundle
         {
@@ -146,7 +179,8 @@ public sealed class MeterConfiguration
             DeviceName = settings.DeviceName,
             Settings = settings,
             Chips = chips.ToList(),
-            Channels = channels.ToList()
+            Channels = channels.ToList(),
+            AdcBoards = adcBoards.ToList()
         };
     }
 
@@ -173,7 +207,18 @@ public sealed class MeterConfiguration
         }).ToList();
         var channels = bundle.Channels.Select(channel => channel.Clone().Normalize()).ToList();
 
-        await _repository.ReplaceAllAsync(settings, chips, channels, cancellationToken);
+        List<AdcBoardConfig>? adcBoards = null;
+        if (bundle.AdcBoards is { } source)
+        {
+            adcBoards = source.Select(board =>
+            {
+                var clone = board.Clone();
+                clone.Normalize();
+                return clone;
+            }).ToList();
+        }
+
+        await _repository.ReplaceAllAsync(settings, chips, channels, adcBoards, cancellationToken);
 
         // Последние измерения удалённых каналов не должны остаться в кэше и Modbus.
         _state.ClearChannels();

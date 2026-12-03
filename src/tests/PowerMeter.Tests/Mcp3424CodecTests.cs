@@ -1,0 +1,144 @@
+using PowerMeter.Core.I2c;
+using PowerMeter.Core.Models;
+using Xunit;
+
+namespace PowerMeter.Tests;
+
+public sealed class Mcp3424CodecTests
+{
+    [Theory]
+    [InlineData(0, 16, 1, 0x08)]
+    [InlineData(1, 16, 1, 0x28)]
+    [InlineData(2, 16, 1, 0x48)]
+    [InlineData(3, 16, 1, 0x68)]
+    [InlineData(0, 12, 1, 0x00)]
+    [InlineData(0, 18, 8, 0x0F)]
+    [InlineData(1, 14, 2, 0x25)]
+    public void BuildConfig_PacksChannelResolutionGain(int channel, int resolution, int gain, int expected)
+    {
+        Assert.Equal((byte)expected, Mcp3424Codec.BuildConfig(channel, resolution, gain));
+    }
+
+    [Fact]
+    public void BuildConfig_RejectsInvalidChannel()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Mcp3424Codec.BuildConfig(4, 16, 1));
+    }
+
+    [Theory]
+    [InlineData(12, 3)]
+    [InlineData(14, 3)]
+    [InlineData(16, 3)]
+    [InlineData(18, 4)]
+    public void ReadLength_MatchesConversionFrame(int resolution, int expected)
+    {
+        Assert.Equal(expected, Mcp3424Codec.ReadLength(resolution));
+    }
+
+    [Fact]
+    public void DecodeVoltage_16bit_PositiveFullScale()
+    {
+        // 0x7FFF при 16 битах и опоре 2.048 В — почти +2.048 В.
+        var voltage = Mcp3424Codec.DecodeVoltage(new byte[] { 0x7F, 0xFF, 0x00 }, 16, 2.048, 1);
+        Assert.Equal(2.048 - 2.048 / 32768, voltage, 6);
+    }
+
+    [Fact]
+    public void DecodeVoltage_16bit_NegativeFullScale()
+    {
+        var voltage = Mcp3424Codec.DecodeVoltage(new byte[] { 0x80, 0x00, 0x00 }, 16, 2.048, 1);
+        Assert.Equal(-2.048, voltage, 6);
+    }
+
+    [Fact]
+    public void DecodeVoltage_18bit_UsesThreeDataBytes()
+    {
+        // Положительная половина шкалы 18 бит: 0x1FFFF.
+        var positive = Mcp3424Codec.DecodeVoltage(new byte[] { 0x01, 0xFF, 0xFF, 0x00 }, 18, 2.048, 1);
+        Assert.True(positive > 1.99 && positive < 2.05, $"Получено {positive}");
+
+        // Отрицательная половина: 0x20000 — знаковый бит.
+        var negative = Mcp3424Codec.DecodeVoltage(new byte[] { 0x02, 0x00, 0x00, 0x00 }, 18, 2.048, 1);
+        Assert.Equal(-2.048, negative, 6);
+    }
+
+    [Fact]
+    public void DecodeVoltage_AppliesGain()
+    {
+        // При усилении ×2 полная шкала вдвое меньше.
+        var voltage = Mcp3424Codec.DecodeVoltage(new byte[] { 0x7F, 0xFF, 0x00 }, 16, 2.048, 2);
+        Assert.Equal(2.048 / 2 - 2.048 / 2 / 32768, voltage, 6);
+    }
+
+    [Fact]
+    public void DecodeVoltage_RejectsShortFrame()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            Mcp3424Codec.DecodeVoltage(new byte[] { 0x00, 0x00 }, 18, 2.048, 1));
+    }
+
+    [Theory]
+    [InlineData(1.65, 10000.0, 3.3, 10000.0)]
+    [InlineData(0.0, 10000.0, 3.3, 0.0)]
+    [InlineData(3.3, 10000.0, 3.3, double.PositiveInfinity)]
+    public void VoltageToResistance_UsesDivider(double voltage, double series, double supply, double expected)
+    {
+        var config = new AdcBoardConfig { SeriesOhm = series, SupplyVoltage = supply };
+        Assert.Equal(expected, Mcp3424Codec.VoltageToResistance(voltage, config), 6);
+    }
+
+    [Fact]
+    public void ResistanceToTemperature_AtNominalResistance_IsTwentyFive()
+    {
+        var config = new AdcBoardConfig { ReferenceOhm = 10000, Beta = 3950 };
+        Assert.Equal(25.0, Mcp3424Codec.ResistanceToTemperature(10000, config), 3);
+    }
+
+    [Fact]
+    public void ResistanceToTemperature_HigherResistance_IsColder()
+    {
+        var config = new AdcBoardConfig { ReferenceOhm = 10000, Beta = 3950 };
+        var cold = Mcp3424Codec.ResistanceToTemperature(15000, config);
+        Assert.True(cold is < 25 and > -60, $"Получено {cold}");
+    }
+
+    [Fact]
+    public void Normalize_FixesOutOfRangeValues()
+    {
+        var config = new AdcBoardConfig
+        {
+            Address = 0x02,
+            Resolution = 13,
+            Gain = 3,
+            ReferenceOhm = 1,
+            Beta = 10,
+            SeriesOhm = 1,
+            SupplyVoltage = 100,
+            ReferenceVoltage = 0.1,
+            ChannelLabels = new List<string> { "  Подача  ", new string('x', 50) }
+        };
+
+        config.Normalize();
+
+        Assert.Equal(0x68, config.Address);
+        Assert.Equal(16, config.Resolution);
+        Assert.Equal(1, config.Gain);
+        Assert.Equal(10000, config.ReferenceOhm);
+        Assert.Equal(3950, config.Beta);
+        Assert.Equal(3.3, config.SupplyVoltage, 3);
+        Assert.Equal(2.048, config.ReferenceVoltage, 3);
+        Assert.Equal(AdcBoardConfig.ChannelCount, config.ChannelLabels.Count);
+        Assert.Equal("Подача", config.ChannelLabels[0]);
+        Assert.Equal(AdcBoardConfig.MaxLabelLength, config.ChannelLabels[1].Length);
+    }
+
+    [Theory]
+    [InlineData(12, 17)]   // 4 канала по 4.2 мс + запас
+    [InlineData(18, 1174)] // 4 канала по 266.7 мс + запас
+    public void MinimumPollInterval_GrowsWithResolution(int resolution, int expectedMinimum)
+    {
+        var config = new AdcBoardConfig { Resolution = resolution };
+        Assert.True(config.MinimumPollIntervalMs >= expectedMinimum,
+            $"Для {resolution} бит ожидалось >= {expectedMinimum}, получено {config.MinimumPollIntervalMs}");
+    }
+}

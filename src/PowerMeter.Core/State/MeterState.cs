@@ -12,6 +12,7 @@ public sealed class MeterState
 {
     private readonly ConcurrentDictionary<int, MeasurementSample> _latest = new();
     private IReadOnlyList<ChipSnapshot> _chips = Array.Empty<ChipSnapshot>();
+    private IReadOnlyList<AdcBoardSnapshot> _adcBoards = Array.Empty<AdcBoardSnapshot>();
     private MeasurementSourceHealth _source = MeasurementSourceHealth.Stopped("none");
     private ActiveProbe? _probe;
     private long _probeStartTimestamp;
@@ -104,6 +105,14 @@ public sealed class MeterState
         _latest.TryGetValue(channelId, out var sample) ? sample : null;
 
     public void SetChips(IReadOnlyList<ChipSnapshot> chips) => Volatile.Write(ref _chips, chips);
+
+    /// <summary>Снимки плат АЦП (датчики температуры) на момент последнего опроса.</summary>
+    public IReadOnlyList<AdcBoardSnapshot> AdcBoards => Volatile.Read(ref _adcBoards);
+
+    public void SetAdcBoards(IReadOnlyList<AdcBoardSnapshot> boards) => Volatile.Write(ref _adcBoards, boards);
+
+    /// <summary>Сколько плат АЦП отвечает.</summary>
+    public int OnlineAdcBoards => AdcBoards.Count(board => board.Online);
 
     public void SetSourceHealth(MeasurementSourceHealth health) => Volatile.Write(ref _source, health);
 

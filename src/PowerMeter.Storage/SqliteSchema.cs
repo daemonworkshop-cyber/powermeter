@@ -28,6 +28,20 @@ internal static class SqliteSchema
             PRIMARY KEY (Address, Pin)
         );
 
+        CREATE TABLE IF NOT EXISTS AdcBoards (
+            Address         INTEGER PRIMARY KEY,
+            Enabled         INTEGER NOT NULL DEFAULT 1,
+            Sensor          INTEGER NOT NULL DEFAULT 0,
+            ReferenceOhm    REAL    NOT NULL DEFAULT 10000,
+            Beta            REAL    NOT NULL DEFAULT 3950,
+            SeriesOhm       REAL    NOT NULL DEFAULT 10000,
+            SupplyVoltage   REAL    NOT NULL DEFAULT 3.3,
+            ReferenceVoltage REAL   NOT NULL DEFAULT 2.048,
+            Gain            INTEGER NOT NULL DEFAULT 1,
+            Resolution      INTEGER NOT NULL DEFAULT 16,
+            ChannelLabels   TEXT    NOT NULL DEFAULT '[]'
+        );
+
         CREATE TABLE IF NOT EXISTS Channels (
             Id             INTEGER PRIMARY KEY AUTOINCREMENT,
             Name           TEXT    NOT NULL,

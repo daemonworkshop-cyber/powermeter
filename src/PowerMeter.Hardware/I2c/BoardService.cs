@@ -17,7 +17,8 @@ public sealed class BoardService : IDisposable
 
     private readonly II2cBus _bus;
     private readonly ILogger<BoardService> _logger;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly I2cBusLock _busLock;
+    private readonly bool _ownsBusLock;
     private readonly List<ChipRuntime> _chips = new();
     private readonly List<DigitalBoard> _boards = new();
 
@@ -25,10 +26,16 @@ public sealed class BoardService : IDisposable
     private bool _enabled = true;
     private bool _disposed;
 
-    public BoardService(II2cBus bus, ILogger<BoardService> logger)
+    /// <param name="busLock">
+    /// Общий семафор шины: его же использует опрос плат АЦП, поэтому транзакции
+    /// MCP23017 и MCP3424 не пересекаются. Без него создаётся собственный.
+    /// </param>
+    public BoardService(II2cBus bus, ILogger<BoardService> logger, I2cBusLock? busLock = null)
     {
         _bus = bus;
         _logger = logger;
+        _busLock = busLock ?? new I2cBusLock();
+        _ownsBusLock = busLock is null;
     }
 
     public IReadOnlyList<ChipSnapshot> Snapshots { get; private set; } = Array.Empty<ChipSnapshot>();
@@ -92,7 +99,7 @@ public sealed class BoardService : IDisposable
         }
         finally
         {
-            _gate.Release();
+            _busLock.Release();
         }
     }
 
@@ -102,7 +109,7 @@ public sealed class BoardService : IDisposable
         if (_disposed)
             return Snapshots;
 
-        if (!_gate.Wait(2000))
+        if (!_busLock.Wait(2000))
         {
             _logger.LogWarning("Опрос I2C пропущен: шина занята");
             return Snapshots;
@@ -133,7 +140,7 @@ public sealed class BoardService : IDisposable
         }
         finally
         {
-            _gate.Release();
+            _busLock.Release();
         }
     }
 
@@ -142,7 +149,7 @@ public sealed class BoardService : IDisposable
     {
         ThrowIfDisposed();
 
-        if (!_gate.Wait(2000))
+        if (!_busLock.Wait(2000))
             return false;
 
         try
@@ -155,7 +162,7 @@ public sealed class BoardService : IDisposable
         }
         finally
         {
-            _gate.Release();
+            _busLock.Release();
         }
     }
 
@@ -167,7 +174,7 @@ public sealed class BoardService : IDisposable
         if (pin is < 0 or >= LinesPerChip)
             return false;
 
-        if (!_gate.Wait(2000))
+        if (!_busLock.Wait(2000))
             return false;
 
         try
@@ -188,7 +195,7 @@ public sealed class BoardService : IDisposable
         }
         finally
         {
-            _gate.Release();
+            _busLock.Release();
         }
     }
 
@@ -203,7 +210,7 @@ public sealed class BoardService : IDisposable
                 systemBus.ResetDevice(chip.Config.Address);
         }
 
-        if (_gate.Wait(2000))
+        if (_busLock.Wait(2000))
         {
             try
             {
@@ -215,7 +222,7 @@ public sealed class BoardService : IDisposable
             }
             finally
             {
-                _gate.Release();
+                _busLock.Release();
             }
         }
 
@@ -296,7 +303,7 @@ public sealed class BoardService : IDisposable
         }
     }
 
-    private bool WaitForBus() => _gate.Wait(5000);
+    private bool WaitForBus() => _busLock.Wait(5000);
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -306,6 +313,7 @@ public sealed class BoardService : IDisposable
             return;
 
         _disposed = true;
-        _gate.Dispose();
+        if (_ownsBusLock)
+            _busLock.Dispose();
     }
 }

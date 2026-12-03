@@ -1,0 +1,92 @@
+using PowerMeter.Core.Abstractions;
+using PowerMeter.Core.I2c;
+using PowerMeter.Core.Models;
+
+namespace PowerMeter.Hardware.I2c;
+
+/// <summary>
+/// Драйвер платы на MCP3424 (4-канальный АЦП 18 бит, адреса 0x68..0x6F).
+/// Готовой .NET-библиотеки под MCP3424 нет (в Iot.Device есть только Mcp3428 —
+/// другой чип, 16 бит), поэтому обмен реализован здесь: байт конфигурации,
+/// ожидание конверсии и декодирование вынесены в <see cref="Mcp3424Codec"/>.
+/// </summary>
+public sealed class Mcp3424Chip
+{
+    private readonly II2cBus _bus;
+    private readonly int _address;
+
+    public Mcp3424Chip(II2cBus bus, int address)
+    {
+        _bus = bus;
+        _address = address;
+    }
+
+    public int Address => _address;
+
+    /// <summary>Читает все четыре канала платы. Ошибка одного канала не отменяет остальные.</summary>
+    public IReadOnlyList<AdcChannelSnapshot> ReadAll(AdcBoardConfig config)
+    {
+        var readings = new List<AdcChannelSnapshot>(AdcBoardConfig.ChannelCount);
+
+        for (var channel = 0; channel < AdcBoardConfig.ChannelCount; channel++)
+        {
+            var label = config.GetLabel(channel);
+
+            try
+            {
+                var voltage = ReadChannelVoltage(channel, config);
+                var resistance = Mcp3424Codec.VoltageToResistance(voltage, config);
+                var temperature = config.Sensor == AdcSensorKind.Thermistor
+                    ? Mcp3424Codec.ResistanceToTemperature(resistance, config)
+                    : double.NaN;
+
+                readings.Add(new AdcChannelSnapshot(
+                    channel,
+                    label,
+                    voltage,
+                    resistance,
+                    temperature,
+                    null));
+            }
+            catch (Exception ex)
+            {
+                readings.Add(new AdcChannelSnapshot(
+                    channel,
+                    label,
+                    double.NaN,
+                    double.NaN,
+                    double.NaN,
+                    ex.Message));
+            }
+        }
+
+        return readings;
+    }
+
+    /// <summary>Один замер канала в режиме one-shot: записать конфигурацию, дождаться, прочитать код.</summary>
+    public double ReadChannelVoltage(int channel, AdcBoardConfig config)
+    {
+        var configuration = Mcp3424Codec.BuildConfig(channel, config.Resolution, config.Gain);
+        _bus.Write(_address, new[] { configuration });
+
+        // Даташит: 12 бит — 4.2 мс, 14 — 16.7, 16 — 66.7, 18 — 266.7 мс.
+        // Небольшой запас отсекает чтение недоделанного отсчёта.
+        var delayMs = (int)Math.Ceiling(config.ConversionTimeMs) + 2;
+        Thread.Sleep(delayMs);
+
+        var length = Mcp3424Codec.ReadLength(config.Resolution);
+        var raw = _bus.WriteRead(_address, Array.Empty<byte>(), length);
+
+        // Последний байт ответа — конфигурация; бит 7 (RDY) = 1 значит «ещё считает».
+        for (var attempt = 0; attempt < 3 && (raw[^1] & 0x80) != 0; attempt++)
+        {
+            Thread.Sleep(delayMs);
+            raw = _bus.WriteRead(_address, Array.Empty<byte>(), length);
+        }
+
+        return Mcp3424Codec.DecodeVoltage(raw, config.Resolution, config.ReferenceVoltage, config.Gain);
+    }
+
+    /// <summary>Проверяет, отвечает ли плата на своём адресе.</summary>
+    public bool Probe() => _bus.Probe(_address);
+}

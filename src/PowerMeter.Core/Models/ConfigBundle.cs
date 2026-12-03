@@ -22,6 +22,9 @@ public sealed class ConfigBundle
 
     public List<ChannelConfig> Channels { get; set; } = new();
 
+    /// <summary>Платы АЦП (MCP3424). В файлах прошлой версии поля нет — тогда null.</summary>
+    public List<AdcBoardConfig>? AdcBoards { get; set; }
+
     /// <summary>
     /// Проверяет, что файл действительно содержит конфигурацию и её можно применить.
     /// Возвращает список человекочитаемых причин отказа; пустой список — всё в порядке.
@@ -80,6 +83,22 @@ public sealed class ConfigBundle
 
             if (channel.VoltageChannel is < 0 or > 5)
                 errors.Add($"Канал «{channel.Name}»: канал напряжения {channel.VoltageChannel} вне диапазона 0–5.");
+        }
+
+        if (AdcBoards is not null)
+        {
+            var adcAddresses = new HashSet<int>();
+            foreach (var board in AdcBoards)
+            {
+                if (board.Address is < 0x08 or > 0x77)
+                {
+                    errors.Add($"Плата АЦП 0x{board.Address:X2}: адрес вне диапазона 0x08–0x77.");
+                    continue;
+                }
+
+                if (!adcAddresses.Add(board.Address))
+                    errors.Add($"Плата АЦП 0x{board.Address:X2} указана дважды.");
+            }
         }
 
         return errors;

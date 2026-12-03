@@ -74,6 +74,18 @@ public sealed class MeterSettings
 
     public int ChipCount { get; set; } = 8;
 
+    /// <summary>
+    /// Опрашивать платы АЦП (MCP3424, датчики температуры) на шине I2C.
+    /// Адреса плат — <see cref="AdcFirstAddress"/>..+<see cref="AdcCount"/>-1 (0x68..0x6F).
+    /// </summary>
+    public bool AdcEnabled { get; set; } = true;
+
+    /// <summary>Первый адрес платы АЦП MCP3424 (по умолчанию 0x68).</summary>
+    public int AdcFirstAddress { get; set; } = 0x68;
+
+    /// <summary>Сколько адресов АЦП перебирать (0x68..0x6F — максимум восемь).</summary>
+    public int AdcCount { get; set; } = 8;
+
     /// <summary>Период опроса плат расширения, мс.</summary>
     public int BoardPollIntervalMs { get; set; } = 500;
 
@@ -116,6 +128,9 @@ public sealed class MeterSettings
         if (FirstBoardAddress is < 0x08 or > 0x77) FirstBoardAddress = 0x20;
         ChipCount = Math.Clamp(ChipCount, 1, 8);
         if (FirstBoardAddress + ChipCount > 0x78) ChipCount = 0x78 - FirstBoardAddress;
+        if (AdcFirstAddress is < 0x08 or > 0x77) AdcFirstAddress = 0x68;
+        AdcCount = Math.Clamp(AdcCount, 1, 8);
+        if (AdcFirstAddress + AdcCount > 0x78) AdcCount = 0x78 - AdcFirstAddress;
         // -1 = автоопределение шины, 0..20 — явный номер /dev/i2c-N.
         I2cBusId = Math.Clamp(I2cBusId, -1, 20);
         BoardPollIntervalMs = Math.Clamp(BoardPollIntervalMs, 100, 5000);

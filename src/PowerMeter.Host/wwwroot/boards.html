@@ -48,6 +48,21 @@
         Выходы переключаются нажатием на линию. Подписи линий задаются в
         <a href="/settings.html">настройках</a>, режим платы (управление или только чтение) — там же.
     </p>
+
+    <div class="section-title">
+        <h2>Платы АЦП (датчики температуры)</h2>
+        <span class="hint" id="adc-hint"></span>
+        <button class="secondary small" id="adc-rescan" type="button">Опросить АЦП</button>
+    </div>
+
+    <div class="boards" id="adc-boards">
+        <div class="empty">Загрузка…</div>
+    </div>
+
+    <p class="hint">
+        Платы MCP3424 на адресах 0x68–0x6F читают терморезисторы через делитель.
+        Параметры датчика (R0, коэффициент B, верхний резистор) задаются на каждой карточке.
+    </p>
 </main>
 
 <script src="app.js"></script>
