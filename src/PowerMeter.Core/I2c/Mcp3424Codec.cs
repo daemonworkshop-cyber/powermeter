@@ -46,8 +46,11 @@ public static class Mcp3424Codec
             _ => throw new ArgumentOutOfRangeException(nameof(gain), "Усиление: 1, 2, 4 или 8")
         };
 
-        // Бит 7 (RDY) при записи должен быть 0: это признак «начать конверсию».
-        return (byte)((channel << 5) | (resolutionBits << 2) | gainBits);
+        // Бит 7 при записи обязан быть 1 — это команда «начать конверсию» в режиме
+        // one-shot (RDY в регистре конфигурации только читается). Без него чип не
+        // запускает новое измерение и возвращает защёлкнутое значение предыдущего
+        // канала: все четыре канала показывают одно и то же (проверено на железе).
+        return (byte)(0x80 | (channel << 5) | (resolutionBits << 2) | gainBits);
     }
 
     /// <summary>
@@ -148,4 +151,22 @@ public static class Mcp3424Codec
 
     /// <summary>Напряжение на входе, при котором достижима максимальная точность.</summary>
     public static double FullScaleVoltage(double referenceVoltage, int gain) => referenceVoltage / gain;
+
+    /// <summary>
+    /// Признак упора в шкалу АЦП: код на границе диапазона означает, что реальное
+    /// напряжение выше измеряемого, и по такому отсчёту нельзя считать сопротивление.
+    /// Без этой проверки делитель 3.7к/3.7к от 5 В (2.5 В на входе при шкале 2.048 В)
+    /// давал бы правдоподобное, но ложное сопротивление ≈2.5 кОм и температуру по нему.
+    /// </summary>
+    public static bool IsSaturated(double voltage, AdcBoardConfig config)
+    {
+        if (double.IsNaN(voltage))
+            return false;
+
+        var fullScale = FullScaleVoltage(config.ReferenceVoltage, config.Gain);
+
+        // Допуск в один шаг кванта: последний достижимый код всегда чуть ниже шкалы.
+        var lsb = fullScale / (1 << (config.Resolution - 1));
+        return Math.Abs(voltage) >= fullScale - lsb;
+    }
 }

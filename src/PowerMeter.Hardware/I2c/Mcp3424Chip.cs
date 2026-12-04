@@ -35,7 +35,13 @@ public sealed class Mcp3424Chip
             try
             {
                 var voltage = ReadChannelVoltage(channel, config);
-                var resistance = Mcp3424Codec.VoltageToResistance(voltage, config);
+                var saturated = Mcp3424Codec.IsSaturated(voltage, config);
+
+                // При упоре в шкалу сопротивление считать нельзя: реальное напряжение
+                // выше измеряемого, и любое число будет правдоподобной выдумкой.
+                var resistance = saturated
+                    ? null
+                    : Mcp3424Codec.VoltageToResistance(voltage, config);
                 var temperature = config.Sensor == AdcSensorKind.Thermistor
                     ? Mcp3424Codec.ResistanceToTemperature(resistance, config)
                     : null;
@@ -45,7 +51,9 @@ public sealed class Mcp3424Chip
                 string? error = null;
                 if (config.Sensor != AdcSensorKind.Voltage)
                 {
-                    if (resistance is null)
+                    if (saturated)
+                        error = DescribeSaturation(config);
+                    else if (resistance is null)
                         error = DescribeInputProblem(voltage, config);
                     else if (config.Sensor == AdcSensorKind.Thermistor && temperature is null)
                         error = "Температура вне рабочего диапазона: проверьте тип датчика (R0, B) и делитель";
@@ -121,5 +129,19 @@ public sealed class Mcp3424Chip
             return "Вход в насыщении: проверьте делитель, питание и усиление";
 
         return "Недостоверное значение: проверьте датчик и делитель";
+    }
+
+    /// <summary>
+    /// Напряжение на входе выше шкалы АЦП: код упёрся в максимум. Частая причина —
+    /// делитель, рассчитанный на питание 5 В при внутренней опоре 2.048 В.
+    /// </summary>
+    private static string DescribeSaturation(AdcBoardConfig config)
+    {
+        var fullScale = Mcp3424Codec.FullScaleVoltage(config.ReferenceVoltage, config.Gain);
+        return string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "Напряжение выше шкалы АЦП ({0:0.###} В при усилении ×{1}): уменьшите питание делителя или увеличьте верхний резистор",
+            fullScale,
+            config.Gain);
     }
 }

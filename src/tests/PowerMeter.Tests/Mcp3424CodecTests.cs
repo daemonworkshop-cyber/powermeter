@@ -7,13 +7,13 @@ namespace PowerMeter.Tests;
 public sealed class Mcp3424CodecTests
 {
     [Theory]
-    [InlineData(0, 16, 1, 0x08)]
-    [InlineData(1, 16, 1, 0x28)]
-    [InlineData(2, 16, 1, 0x48)]
-    [InlineData(3, 16, 1, 0x68)]
-    [InlineData(0, 12, 1, 0x00)]
-    [InlineData(0, 18, 8, 0x0F)]
-    [InlineData(1, 14, 2, 0x25)]
+    [InlineData(0, 16, 1, 0x88)]
+    [InlineData(1, 16, 1, 0xA8)]
+    [InlineData(2, 16, 1, 0xC8)]
+    [InlineData(3, 16, 1, 0xE8)]
+    [InlineData(0, 12, 1, 0x80)]
+    [InlineData(0, 18, 8, 0x8F)]
+    [InlineData(1, 14, 2, 0xA5)]
     public void BuildConfig_PacksChannelResolutionGain(int channel, int resolution, int gain, int expected)
     {
         Assert.Equal((byte)expected, Mcp3424Codec.BuildConfig(channel, resolution, gain));
@@ -176,6 +176,27 @@ public sealed class Mcp3424CodecTests
         Assert.Equal(AdcBoardConfig.ChannelCount, config.ChannelLabels.Count);
         Assert.Equal("Подача", config.ChannelLabels[0]);
         Assert.Equal(AdcBoardConfig.MaxLabelLength, config.ChannelLabels[1].Length);
+    }
+
+    [Theory]
+    [InlineData(2.048, 1, true)]    // упор в верхнюю шкалу
+    [InlineData(-2.048, 1, true)]   // упор в нижнюю
+    [InlineData(1.65, 1, false)]    // рабочий делитель от 3.3 В
+    [InlineData(1.75, 1, false)]    // делитель 3.7к/6.8к от 5 В
+    public void IsSaturated_DetectsScaleOverflow(double voltage, int gain, bool expected)
+    {
+        var config = new AdcBoardConfig { ReferenceVoltage = 2.048, Gain = gain, Resolution = 16 };
+        Assert.Equal(expected, Mcp3424Codec.IsSaturated(voltage, config));
+    }
+
+    [Fact]
+    public void IsSaturated_UsesFullScaleOfCurrentGain()
+    {
+        var config = new AdcBoardConfig { ReferenceVoltage = 2.048, Gain = 2, Resolution = 16 };
+
+        // При усилении ×2 шкала 1.024 В: 1.5 В — уже перегруз.
+        Assert.True(Mcp3424Codec.IsSaturated(1.5, config));
+        Assert.False(Mcp3424Codec.IsSaturated(1.0, config));
     }
 
     [Theory]

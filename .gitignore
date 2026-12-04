@@ -41,3 +41,4 @@ patch-*.py
 mbread*.py
 check-v.py
 mon-ch.sh
+adc-state.py
