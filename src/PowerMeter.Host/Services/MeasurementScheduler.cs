@@ -23,6 +23,7 @@ public sealed class MeasurementScheduler : BackgroundService
     private MeasurementSourceKind? _activeKind;
     private double _activeSampleTime = double.NaN;
     private string? _activeDriver;
+    private I2cLayout? _activeLayout;
     private int _cursor;
     private long _observedVersion = -1;
 
@@ -116,6 +117,7 @@ public sealed class MeasurementScheduler : BackgroundService
                            _activeKind != kind ||
                            Math.Abs(_activeSampleTime - settings.SampleTime) > 0.0001 ||
                            !string.Equals(_activeDriver, settings.Driver, StringComparison.Ordinal) ||
+                           _activeLayout != settings.Layout ||
                            _active.Health.State is MeasurementSourceState.Failed or MeasurementSourceState.Stopped;
 
         if (!needsRestart)
@@ -134,6 +136,7 @@ public sealed class MeasurementScheduler : BackgroundService
         await _active.StartAsync(_configuration.Channels, settings, cancellationToken);
         _activeSampleTime = settings.SampleTime;
         _activeDriver = settings.Driver;
+        _activeLayout = settings.Layout;
         _state.SetSourceHealth(_active.Health);
 
         if (_active.Health.State != MeasurementSourceState.Ready)

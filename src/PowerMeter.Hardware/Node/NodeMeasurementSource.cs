@@ -60,7 +60,17 @@ public sealed class NodeMeasurementSource : IMeasurementSource
                 {
                     SampleTime = _settings.SampleTime,
                     VoltageScale = _settings.VoltageScale,
-                    Driver = _settings.Driver
+                    Driver = _settings.Driver,
+                    // Карта пинов измерителя и шины I2C: профиль раскладки
+                    // выбирается в настройках, поэтому драйвер не нужно править
+                    // при перепайке платы. Пины — в нумерации wiringPi,
+                    // I2cBcm — в BCM (для pinctrl).
+                    MeterPins = new
+                    {
+                        Disable = _settings.MeterPinDisable,
+                        Board2 = _settings.MeterPinBoard2,
+                        I2cBcm = _settings.I2cBcmPins
+                    }
                 }
             }, cancellationToken);
 

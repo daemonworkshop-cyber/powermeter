@@ -6,6 +6,26 @@ public enum MeasurementSourceKind
     Simulated
 }
 
+/// <summary>
+/// Раскладка пинов I2C и измерителя. Обе пары всегда меняются местами вместе,
+/// поэтому это один переключатель, а не два независимых параметра.
+/// </summary>
+public enum I2cLayout
+{
+    /// <summary>
+    /// Платы реле на физических 27/28 — шина I2C0 (i2c_vc, обычно /dev/i2c-11).
+    /// Измеритель занимает физические 3/5: disable = wiringPi 8, board2 = 9.
+    /// </summary>
+    I2c0,
+
+    /// <summary>
+    /// Платы реле на физических 3/5 — штатная шина I2C1 (/dev/i2c-1).
+    /// Измеритель переведён на физические 29/31: disable = wiringPi 21, board2 = 22.
+    /// Требует перепайки двух проводов на плате измерителя.
+    /// </summary>
+    I2c1
+}
+
 /// <summary>Допустимые значения <see cref="MeterSettings.Driver"/>.</summary>
 public static class DriverNames
 {
@@ -69,6 +89,26 @@ public sealed class MeterSettings
     /// (перебор с проверкой ответа чипа) и стоит по умолчанию.
     /// </summary>
     public int I2cBusId { get; set; } = -1;
+
+    /// <summary>
+    /// Раскладка пинов I2C и измерителя. Определяет, какие физические линии
+    /// отданы шине I2C, а какие — драйверу измерителя (disable и board2).
+    /// Меняется в веб-интерфейсе; при следующем старте моста карта применяется
+    /// без правки JS-драйвера.
+    /// </summary>
+    public I2cLayout Layout { get; set; } = I2cLayout.I2c0;
+
+    /// <summary>
+    /// Пины шины I2C в BCM-нумерации: 2/3 для I2C1 (физ. 3/5) и 0/1 для I2C0
+    /// (физ. 27/28). Мост возвращает их в режим ALT0 перед открытием драйвера.
+    /// </summary>
+    public IReadOnlyList<int> I2cBcmPins => Layout == I2cLayout.I2c1 ? new[] { 2, 3 } : new[] { 0, 1 };
+
+    /// <summary>Пин disable измерителя в нумерации wiringPi (не физической).</summary>
+    public int MeterPinDisable => Layout == I2cLayout.I2c1 ? 21 : 8;
+
+    /// <summary>Пин board2 измерителя в нумерации wiringPi (не физической).</summary>
+    public int MeterPinBoard2 => Layout == I2cLayout.I2c1 ? 22 : 9;
 
     public int FirstBoardAddress { get; set; } = 0x20;
 
@@ -143,6 +183,7 @@ public sealed class MeterSettings
         VoltageScale = VoltageScale <= 0 ? 354.0 : VoltageScale;
         LatestMeasurementsLimit = Math.Clamp(LatestMeasurementsLimit, 10, 10000);
         Driver = DriverNames.Normalize(Driver);
+        if (!Enum.IsDefined(Layout)) Layout = I2cLayout.I2c0;
         if (string.IsNullOrWhiteSpace(DatabasePath)) DatabasePath = "powermeter.db";
         return this;
     }

@@ -34,15 +34,19 @@ for candidate in /boot/firmware/config.txt /boot/config.txt; do
 done
 
 if [ -n "$CONFIG_FILE" ]; then
-    # Платы реле перепаяны на физ. 27/28 — это I2C0 (i2c_vc), отдельный
-    # контроллер bcm2835. На этом ядре он виден как /dev/i2c-11.
-    if grep -qE '^[[:space:]]*dtparam=i2c_vc=on' "$CONFIG_FILE"; then
-        echo "i2c_vc уже включён в $CONFIG_FILE"
-    else
-        echo "Включаю i2c_vc (I2C на физ. 27/28) в $CONFIG_FILE"
-        echo 'dtparam=i2c_vc=on' | sudo tee -a "$CONFIG_FILE" >/dev/null
-        NEEDS_REBOOT=1
-    fi
+    # Включаем ОБЕ шины, чтобы раскладка (поле Layout в настройках) менялась
+    # без правки config.txt и без перезагрузки:
+    #   i2c_arm = I2C1 на физ. 3/5   — раскладка I2c1;
+    #   i2c_vc  = I2C0 на физ. 27/28 — раскладка I2c0 (на этом ядре это /dev/i2c-11).
+    for param in i2c_arm i2c_vc; do
+        if grep -qE "^[[:space:]]*dtparam=${param}=on" "$CONFIG_FILE"; then
+            echo "$param уже включён в $CONFIG_FILE"
+        else
+            echo "Включаю $param в $CONFIG_FILE"
+            echo "dtparam=${param}=on" | sudo tee -a "$CONFIG_FILE" >/dev/null
+            NEEDS_REBOOT=1
+        fi
+    done
 else
     echo "Не найден config.txt — включите I2C вручную (raspi-config)." >&2
 fi

@@ -86,9 +86,17 @@
                     <input type="number" id="adcCount" name="adcCount" min="1" max="8">
                 </div>
                 <div class="field">
+                    <label for="layout">Раскладка I2C и измерителя</label>
+                    <select id="layout" name="layout">
+                        <option value="I2c0">Платы реле на 27/28 (I2C0), измеритель на 3/5</option>
+                        <option value="I2c1">Платы реле на 3/5 (I2C1), измеритель на 29/31</option>
+                    </select>
+                    <span class="hint">Один переключатель вместо правки драйвера. «Измеритель на 29/31» требует перепайки disable и board2 на плате измерителя. Смена применяется после перезапуска службы.</span>
+                </div>
+                <div class="field">
                     <label for="i2cBusId">Номер шины I2C (-1 = автоопределение)</label>
                     <input type="number" id="i2cBusId" name="i2cBusId" min="-1" max="20">
-                    <span class="hint">Авто: перебрать доступные шины и выбрать ту, где отвечает плата. Платы реле подключены к физическим 27/28 — это I2C0 (i2c_vc), на Raspberry Pi OS обычно шина 11. Список шин: «i2cdetect -l». Применяется после перезапуска службы.</span>
+                    <span class="hint">Авто: перебрать доступные шины и выбрать ту, где отвечает плата. Для раскладки I2C0 платы на физических 27/28 (обычно шина 11), для I2C1 — на 3/5 (обычно шина 1). Список шин: «i2cdetect -l». Применяется после перезапуска службы.</span>
                 </div>
                 <div class="field">
                     <label for="modbusPort">Порт Modbus TCP</label>

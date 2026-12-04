@@ -110,4 +110,48 @@ public sealed class MeterSettingsTests
 
         Assert.Equal(expected, settings.Normalize().I2cBusId);
     }
+
+    [Fact]
+    public void Layout_DefaultsToI2c0()
+    {
+        Assert.Equal(I2cLayout.I2c0, new MeterSettings().Layout);
+    }
+
+    [Fact]
+    public void Layout_I2c0_KeepsMeterOnPhysical3And5()
+    {
+        var settings = new MeterSettings { Layout = I2cLayout.I2c0 };
+
+        // wiringPi 8/9 = BCM2/BCM3 = физ. 3/5; шина I2C на 27/28 (BCM0/1).
+        Assert.Equal(8, settings.MeterPinDisable);
+        Assert.Equal(9, settings.MeterPinBoard2);
+        Assert.Equal(new[] { 0, 1 }, settings.I2cBcmPins);
+    }
+
+    [Fact]
+    public void Layout_I2c1_MovesMeterToPhysical29And31()
+    {
+        var settings = new MeterSettings { Layout = I2cLayout.I2c1 };
+
+        // wiringPi 21/22 = BCM5/BCM6 = физ. 29/31; шина I2C на 3/5 (BCM2/3).
+        Assert.Equal(21, settings.MeterPinDisable);
+        Assert.Equal(22, settings.MeterPinBoard2);
+        Assert.Equal(new[] { 2, 3 }, settings.I2cBcmPins);
+    }
+
+    [Fact]
+    public void Layout_IsPreservedByNormalize()
+    {
+        var settings = new MeterSettings { Layout = I2cLayout.I2c1 };
+
+        Assert.Equal(I2cLayout.I2c1, settings.Normalize().Layout);
+    }
+
+    [Fact]
+    public void Layout_InvalidEnumFallsBackToI2c0()
+    {
+        var settings = new MeterSettings { Layout = (I2cLayout)99 };
+
+        Assert.Equal(I2cLayout.I2c0, settings.Normalize().Layout);
+    }
 }

@@ -95,19 +95,28 @@ function resolveDriver(requested) {
     return useCs5463() ? 'cs5463' : 'CS5490';
 }
 
-// cs5463 использует физические пины 3 (SDA) и 5 (SCL) как обычные GPIO,
-// поэтому при работе с CS5490 возвращаем им режим I2C — иначе после
-// предыдущего запуска cs5463 шина остаётся прижатой к земле.
+// Раскладка I2C и измерителя задаётся настройками C#-сервиса (поле MeterPins),
+// потому что обе пары пинов меняются местами вместе при перепайке платы:
+//   I2c0 — платы реле на BCM0/1 (физ. 27/28), измеритель на BCM2/3 (физ. 3/5);
+//   I2c1 — платы реле на BCM2/3 (физ. 3/5), измеритель на физ. 29/31.
+// pinctrl работает в BCM-нумерации, поэтому восстанавливаем именно её.
+function i2cBcmPins() {
+    const pins = configuration.MeterPins && configuration.MeterPins.I2cBcm;
+    if (Array.isArray(pins) && pins.length > 0) {
+        return pins.map(Number).filter(Number.isFinite);
+    }
+    return [2, 3];
+}
+
 function restoreI2cPins() {
-    const pins = [['2', 'a0'], ['3', 'a0']];
-    for (const [pin, mode] of pins) {
-        const result = spawnSync('pinctrl', ['set', pin, mode], { encoding: 'utf8' });
+    for (const pin of i2cBcmPins()) {
+        const result = spawnSync('pinctrl', ['set', String(pin), 'a0'], { encoding: 'utf8' });
         if (result.error) {
-            log('не удалось вернуть пины I2C через pinctrl: ' + result.error.message);
+            log('не удалось вернуть пин I2C ' + pin + ' через pinctrl: ' + result.error.message);
             return;
         }
     }
-    log('пины I2C переведены в ALT0');
+    log('пины I2C переведены в ALT0: ' + i2cBcmPins().join(', '));
 }
 
 function loadDriver(requested) {
@@ -126,9 +135,9 @@ function loadDriver(requested) {
     }
 
     log('выбран драйвер ' + driverName);
-    if (driverName === 'CS5490') {
-        restoreI2cPins();
-    }
+    // Шину возвращаем в ALT0 при любом драйвере: предыдущий запуск cs5463
+    // мог занять линии I2C как GPIO, и тогда чипы плат не ответят.
+    restoreI2cPins();
 
     try {
         driver = require(modulePath);
@@ -148,6 +157,12 @@ function start(message) {
     }
 
     loadDriver(configuration.Driver);
+
+    // Карта пинов применяется до Open: Open настраивает PinMode для всех
+    // выходов, и правка после него уже не дала бы эффекта.
+    if (configuration.MeterPins && typeof driver.SetPins === 'function') {
+        driver.SetPins(configuration.MeterPins);
+    }
 
     // Драйверы ждут объект с полем Configuration и возвращают версии.
     const version = driver.Open({ Configuration: configuration }) || {};

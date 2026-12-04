@@ -282,6 +282,21 @@ var Reset = function () {
 }
 
 var exports = {
+    // Карта пинов приходит из настроек сервиса (раскладка I2c0 / I2c1):
+    // при перепайке платы disable и board2 переезжают с физ. 3/5 на 29/31,
+    // и править этот файл больше не нужно. Номера — wiringPi.
+    SetPins: function (pins) {
+        if (!pins) {
+            return;
+        }
+        if (pins.Disable != null) {
+            OutputPins.disable = Number(pins.Disable);
+        }
+        if (pins.Board2 != null) {
+            OutputPins.board2 = Number(pins.Board2);
+        }
+        console.log('карта пинов: disable=' + OutputPins.disable + ', board2=' + OutputPins.board2);
+    },
     // board should be 0-7
     // currentchannel should be 0-15
     // voltagechannel should be 0-3

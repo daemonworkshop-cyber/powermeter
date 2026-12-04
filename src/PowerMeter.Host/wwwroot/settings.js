@@ -31,6 +31,7 @@
         field('adcFirstAddress').value = value.adcFirstAddress;
         field('adcCount').value = value.adcCount;
         field('i2cBusId').value = value.i2cBusId;
+        field('layout').value = value.layout;
         field('modbusPort').value = value.modbusPort;
         field('modbusUnitId').value = value.modbusUnitId;
         field('i2cEnabled').checked = Boolean(value.i2cEnabled);
@@ -366,6 +367,7 @@
             adcFirstAddress: Number(field('adcFirstAddress').value),
             adcCount: Number(field('adcCount').value),
             i2cBusId: Number(field('i2cBusId').value),
+            layout: field('layout').value,
             modbusPort: Number(field('modbusPort').value),
             modbusUnitId: Number(field('modbusUnitId').value),
             i2cEnabled: field('i2cEnabled').checked,
