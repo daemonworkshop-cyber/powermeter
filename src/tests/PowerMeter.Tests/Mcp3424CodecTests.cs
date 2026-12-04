@@ -63,6 +63,19 @@ public sealed class Mcp3424CodecTests
     }
 
     [Fact]
+    public void DecodeVoltage_18bit_NegativeWithSignExtendedByte()
+    {
+        // На железе отрицательные значения приходят с расширением знака до всего
+        // байта: −10 607 в 18-битном режиме отдаётся как 0xFFD691, а не 0x03D691.
+        // До маски такой код читался как 16.5 млн отсчётов — 257 В вместо −0.17 В,
+        // и показания «взрывались» ровно при переходе входа через ноль.
+        var voltage = Mcp3424Codec.DecodeVoltage(new byte[] { 0xFF, 0xD6, 0x91, 0x00 }, 18, 2.048, 1);
+
+        Assert.Equal(-10607 * (2.048 / 131072), voltage, 6);
+        Assert.True(voltage > -0.2 && voltage < -0.15, $"Получено {voltage}");
+    }
+
+    [Fact]
     public void DecodeVoltage_AppliesGain()
     {
         // При усилении ×2 полная шкала вдвое меньше.
