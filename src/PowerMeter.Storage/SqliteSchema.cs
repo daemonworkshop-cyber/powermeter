@@ -33,9 +33,13 @@ internal static class SqliteSchema
             Address         INTEGER PRIMARY KEY,
             Enabled         INTEGER NOT NULL DEFAULT 1,
             Sensor          INTEGER NOT NULL DEFAULT 0,
+            Divider         INTEGER NOT NULL DEFAULT 0,
             ReferenceOhm    REAL    NOT NULL DEFAULT 10000,
             Beta            REAL    NOT NULL DEFAULT 3950,
             SeriesOhm       REAL    NOT NULL DEFAULT 10000,
+            BridgeR1        REAL    NOT NULL DEFAULT 10000,
+            BridgeR2        REAL    NOT NULL DEFAULT 10000,
+            BridgeR3        REAL    NOT NULL DEFAULT 10000,
             SupplyVoltage   REAL    NOT NULL DEFAULT 3.3,
             ReferenceVoltage REAL   NOT NULL DEFAULT 2.048,
             Gain            INTEGER NOT NULL DEFAULT 1,
@@ -98,6 +102,20 @@ internal static class SqliteSchema
 
         await EnsureColumnAsync(
             connection, "BoardChips", "OutputInvertMask", "INTEGER NOT NULL DEFAULT 0", cancellationToken).ConfigureAwait(false);
+
+        // Схема включения датчика и номиналы моста Уитстона: в базе, созданной
+        // до их появления, колонок нет, а CREATE TABLE IF NOT EXISTS их не добавит.
+        await EnsureColumnAsync(
+            connection, "AdcBoards", "Divider", "INTEGER NOT NULL DEFAULT 0", cancellationToken).ConfigureAwait(false);
+
+        await EnsureColumnAsync(
+            connection, "AdcBoards", "BridgeR1", "REAL NOT NULL DEFAULT 10000", cancellationToken).ConfigureAwait(false);
+
+        await EnsureColumnAsync(
+            connection, "AdcBoards", "BridgeR2", "REAL NOT NULL DEFAULT 10000", cancellationToken).ConfigureAwait(false);
+
+        await EnsureColumnAsync(
+            connection, "AdcBoards", "BridgeR3", "REAL NOT NULL DEFAULT 10000", cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task EnsureColumnAsync(

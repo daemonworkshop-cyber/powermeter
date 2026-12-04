@@ -8,9 +8,13 @@ namespace PowerMeter.Host.Api;
 public sealed record AdcUpdateRequest(
     bool? Enabled,
     AdcSensorKind? Sensor,
+    AdcDividerKind? Divider,
     double? ReferenceOhm,
     double? Beta,
     double? SeriesOhm,
+    double? BridgeResistor1Ohm,
+    double? BridgeResistor2Ohm,
+    double? BridgeResistor3Ohm,
     double? SupplyVoltage,
     double? ReferenceVoltage,
     int? Gain,
@@ -130,6 +134,9 @@ public static class AdcEndpoints
             if (request.Sensor is AdcSensorKind sensor)
                 copy.Sensor = sensor;
 
+            if (request.Divider is AdcDividerKind divider)
+                copy.Divider = divider;
+
             if (request.ReferenceOhm is double r0)
                 copy.ReferenceOhm = r0;
 
@@ -138,6 +145,15 @@ public static class AdcEndpoints
 
             if (request.SeriesOhm is double series)
                 copy.SeriesOhm = series;
+
+            if (request.BridgeResistor1Ohm is double bridge1)
+                copy.BridgeResistor1Ohm = bridge1;
+
+            if (request.BridgeResistor2Ohm is double bridge2)
+                copy.BridgeResistor2Ohm = bridge2;
+
+            if (request.BridgeResistor3Ohm is double bridge3)
+                copy.BridgeResistor3Ohm = bridge3;
 
             if (request.SupplyVoltage is double supply)
                 copy.SupplyVoltage = supply;

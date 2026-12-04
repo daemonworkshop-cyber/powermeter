@@ -136,6 +136,18 @@
                     (config.sensor === item[0] ? ' selected' : '') + '>' + item[1] + '</option>';
             }).join('');
 
+            // Схема включения: делитель с одним резистором или мост Уитстона
+            // (три резистора, мануал AB Electronics для ADC Differential Pi).
+            const dividerNames = [
+                ['SeriesDivider', 'Делитель, 1 резистор'],
+                ['WheatstoneBridge', 'Мост, 3 резистора']
+            ];
+            const divider = config.divider || 'SeriesDivider';
+            const dividerOptions = dividerNames.map(function (item) {
+                return '<option value="' + item[0] + '"' +
+                    (divider === item[0] ? ' selected' : '') + '>' + item[1] + '</option>';
+            }).join('');
+
             const resolutions = [12, 14, 16, 18].map(function (bits) {
                 return '<option value="' + bits + '"' +
                     (Number(config.resolution) === bits ? ' selected' : '') + '>' + bits + ' бит</option>';
@@ -168,9 +180,13 @@
                 '</div>' +
                 '<div class="adc-form">' +
                 '<label class="adc-field"><span>Датчик</span><select class="adc-sensor">' + sensorOptions + '</select></label>' +
+                '<label class="adc-field"><span>Схема включения</span><select class="adc-divider">' + dividerOptions + '</select></label>' +
                 '<label class="adc-field"><span>R0, Ом</span><input type="number" class="adc-referenceOhm" min="10" step="1" value="' + config.referenceOhm + '"></label>' +
                 '<label class="adc-field"><span>Коэффициент B</span><input type="number" class="adc-beta" min="100" step="1" value="' + config.beta + '"></label>' +
                 '<label class="adc-field"><span>Верхний резистор, Ом</span><input type="number" class="adc-seriesOhm" min="10" step="1" value="' + config.seriesOhm + '"></label>' +
+                '<label class="adc-field"><span>Мост R1, Ом</span><input type="number" class="adc-bridge1" min="10" step="1" value="' + (config.bridgeResistor1Ohm || 10000) + '"></label>' +
+                '<label class="adc-field"><span>Мост R2, Ом</span><input type="number" class="adc-bridge2" min="10" step="1" value="' + (config.bridgeResistor2Ohm || 10000) + '"></label>' +
+                '<label class="adc-field"><span>Мост R3, Ом</span><input type="number" class="adc-bridge3" min="10" step="1" value="' + (config.bridgeResistor3Ohm || 10000) + '"></label>' +
                 '<label class="adc-field"><span>Питание делителя, В</span><input type="number" class="adc-supplyVoltage" min="0.5" step="0.1" value="' + config.supplyVoltage + '"></label>' +
                 '<label class="adc-field"><span>Опора АЦП, В</span><input type="number" class="adc-referenceVoltage" min="0.5" step="0.001" value="' + config.referenceVoltage + '"></label>' +
                 '<label class="adc-field"><span>Усиление</span><select class="adc-gain">' + gains + '</select></label>' +
@@ -404,9 +420,13 @@
         const body = {
             enabled: panel.querySelector('.adc-enabled').checked,
             sensor: panel.querySelector('.adc-sensor').value,
+            divider: panel.querySelector('.adc-divider').value,
             referenceOhm: Number(panel.querySelector('.adc-referenceOhm').value),
             beta: Number(panel.querySelector('.adc-beta').value),
             seriesOhm: Number(panel.querySelector('.adc-seriesOhm').value),
+            bridgeResistor1Ohm: Number(panel.querySelector('.adc-bridge1').value),
+            bridgeResistor2Ohm: Number(panel.querySelector('.adc-bridge2').value),
+            bridgeResistor3Ohm: Number(panel.querySelector('.adc-bridge3').value),
             supplyVoltage: Number(panel.querySelector('.adc-supplyVoltage').value),
             referenceVoltage: Number(panel.querySelector('.adc-referenceVoltage').value),
             gain: Number(panel.querySelector('.adc-gain').value),

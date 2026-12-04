@@ -119,6 +119,25 @@ public sealed class Mcp3424Chip
     /// </summary>
     private static string DescribeInputProblem(double voltage, AdcBoardConfig config)
     {
+        if (config.Divider == AdcDividerKind.WheatstoneBridge)
+        {
+            // В мосте ноль вольт — это баланс, а не отказ. Отрицательное напряжение
+            // тоже штатное: датчик стал меньше балансного сопротивления, так ведёт
+            // себя NTC при нагреве. Отказом считаются только выходы за пределы моста.
+            var bridgeMax = config.SupplyVoltage * config.BridgeResistor1Ohm
+                / (config.BridgeResistor1Ohm + config.BridgeResistor2Ohm);
+            var bridgeMin = -config.SupplyVoltage * config.BridgeResistor2Ohm
+                / (config.BridgeResistor1Ohm + config.BridgeResistor2Ohm);
+
+            if (voltage >= bridgeMax)
+                return "Мост в максимуме: проверьте датчик (обрыв) и номиналы R1..R3";
+
+            if (voltage <= bridgeMin)
+                return "Мост ниже минимума: датчик закорочен или неверны номиналы R1..R3";
+
+            return "Недостоверное значение: проверьте датчик и номиналы моста";
+        }
+
         if (voltage < 0)
             return "Отрицательное напряжение на входе: проверьте общий провод (IN−) и подключение датчика";
 

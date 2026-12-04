@@ -111,6 +111,150 @@ public sealed class Mcp3424CodecTests
     }
 
     [Fact]
+    public void BridgeVoltageToResistance_AtBalance_ReturnsNominal()
+    {
+        // Мост Уитстона из трёх равных резисторов сбалансирован при нуле вольт:
+        // сопротивление датчика равно номиналу. В отличие от делителя с одним
+        // резистором ноль здесь — рабочая точка, а не отказ.
+        var config = new AdcBoardConfig
+        {
+            Divider = AdcDividerKind.WheatstoneBridge,
+            BridgeResistor1Ohm = 10000,
+            BridgeResistor2Ohm = 10000,
+            BridgeResistor3Ohm = 10000,
+            SupplyVoltage = 3.3
+        };
+
+        Assert.Equal(10000.0, Mcp3424Codec.VoltageToResistance(0.0, config)!.Value, 3);
+    }
+
+    [Fact]
+    public void BridgeVoltageToResistance_MatchesManualFormula()
+    {
+        // Формула мануала AB Electronics (ADC Differential Pi + NTC):
+        // X = (R2·R3 + R3·(R1+R2)·U/Uпит) / (R1 − (R1+R2)·U/Uпит).
+        var config = new AdcBoardConfig
+        {
+            Divider = AdcDividerKind.WheatstoneBridge,
+            BridgeResistor1Ohm = 10000,
+            BridgeResistor2Ohm = 10000,
+            BridgeResistor3Ohm = 10000,
+            SupplyVoltage = 3.3
+        };
+
+        const double voltage = 0.5;
+        var ratio = voltage / 3.3;
+        var expected = (10000.0 * 10000.0 + 10000.0 * 20000.0 * ratio)
+            / (10000.0 - 20000.0 * ratio);
+
+        Assert.Equal(expected, Mcp3424Codec.VoltageToResistance(voltage, config)!.Value, 6);
+    }
+
+    [Fact]
+    public void BridgeVoltageToResistance_ThreeResistorsOfThreePointEightKiloOhm()
+    {
+        // Плата с тремя резисторами по 3.8 кОм: баланс при 3.8 кОм, а 7 кОм
+        // датчика дают 0.4889 В — это и есть контрольное напряжение для замера.
+        var config = new AdcBoardConfig
+        {
+            Divider = AdcDividerKind.WheatstoneBridge,
+            BridgeResistor1Ohm = 3800,
+            BridgeResistor2Ohm = 3800,
+            BridgeResistor3Ohm = 3800,
+            SupplyVoltage = 3.3
+        };
+
+        Assert.Equal(3800.0, Mcp3424Codec.VoltageToResistance(0.0, config)!.Value, 3);
+        Assert.Equal(7000.0, Mcp3424Codec.VoltageToResistance(0.4889, config)!.Value, 0);
+    }
+
+    [Fact]
+    public void BridgeVoltageToResistance_OpenSensor_ReturnsNull()
+    {
+        // Максимум моста Uпит·R1/(R1+R2): знаменатель обращается в ноль,
+        // сопротивление датчика стремится к бесконечности — это обрыв.
+        var config = new AdcBoardConfig
+        {
+            Divider = AdcDividerKind.WheatstoneBridge,
+            BridgeResistor1Ohm = 10000,
+            BridgeResistor2Ohm = 10000,
+            BridgeResistor3Ohm = 10000,
+            SupplyVoltage = 3.3
+        };
+
+        Assert.Null(Mcp3424Codec.VoltageToResistance(1.65, config));
+        Assert.Null(Mcp3424Codec.VoltageToResistance(2.0, config));
+    }
+
+    [Fact]
+    public void BridgeVoltageToResistance_NegativeVoltage_IsBelowBalance()
+    {
+        // MCP3424 дифференциальный: отрицательное напряжение — штатный уход моста
+        // в другую полуплоскость. Датчик стал МЕНЬШЕ балансного сопротивления
+        // (NTC нагрелся выше температуры баланса), и отсчёт обязан считаться,
+        // иначе показания пропадают при нагреве.
+        var config = new AdcBoardConfig
+        {
+            Divider = AdcDividerKind.WheatstoneBridge,
+            BridgeResistor1Ohm = 10000,
+            BridgeResistor2Ohm = 10000,
+            BridgeResistor3Ohm = 10000,
+            SupplyVoltage = 3.3
+        };
+
+        var below = Mcp3424Codec.VoltageToResistance(-0.01, config);
+
+        Assert.NotNull(below);
+        Assert.True(below < 10000, $"Ниже баланса ожидалось сопротивление меньше 10 кОм, получено {below}");
+        Assert.InRange(below!.Value, 9870, 9890);
+    }
+
+    [Fact]
+    public void BridgeVoltageToResistance_BeyondLowerLimit_ReturnsNull()
+    {
+        // Нижняя граница моста −Uпит·R2/(R1+R2) = −1.65 В при равных плечах:
+        // дальше числитель становится отрицательным, то есть сопротивление
+        // стремится к нулю — это закоротка, а не значение.
+        var config = new AdcBoardConfig
+        {
+            Divider = AdcDividerKind.WheatstoneBridge,
+            BridgeResistor1Ohm = 10000,
+            BridgeResistor2Ohm = 10000,
+            BridgeResistor3Ohm = 10000,
+            SupplyVoltage = 3.3
+        };
+
+        Assert.Null(Mcp3424Codec.VoltageToResistance(-1.65, config));
+        Assert.Null(Mcp3424Codec.VoltageToResistance(-2.0, config));
+    }
+
+    [Fact]
+    public void BridgeVoltageToResistance_NegativeVoltage_GivesHotterTemperature()
+    {
+        // Плата с тремя резисторами по 3.8 кОм: баланс приходится на 25 °C,
+        // поэтому нагрев даёт отрицательное напряжение. Проверяем весь путь
+        // «напряжение → сопротивление → температура», который раньше обрывался.
+        var config = new AdcBoardConfig
+        {
+            Divider = AdcDividerKind.WheatstoneBridge,
+            BridgeResistor1Ohm = 3800,
+            BridgeResistor2Ohm = 3800,
+            BridgeResistor3Ohm = 3800,
+            SupplyVoltage = 3.3,
+            ReferenceOhm = 3800,
+            Beta = 3950
+        };
+
+        var resistance = Mcp3424Codec.VoltageToResistance(-0.5, config);
+        Assert.NotNull(resistance);
+        Assert.InRange(resistance!.Value, 1950, 2120);
+
+        var temperature = Mcp3424Codec.ResistanceToTemperature(resistance, config);
+        Assert.NotNull(temperature);
+        Assert.InRange(temperature!.Value, 37, 42);
+    }
+
+    [Fact]
     public void ResistanceToTemperature_AtNominalResistance_IsTwentyFive()
     {
         var config = new AdcBoardConfig { ReferenceOhm = 10000, Beta = 3950 };

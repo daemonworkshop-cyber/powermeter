@@ -14,6 +14,25 @@ public enum AdcSensorKind
 }
 
 /// <summary>
+/// Схема включения датчика на аналоговом входе.
+/// </summary>
+public enum AdcDividerKind
+{
+    /// <summary>
+    /// Два плеча: <see cref="AdcBoardConfig.SeriesOhm"/> от питания к входу,
+    /// датчик — от входа к земле. Напряжение растёт вместе с сопротивлением датчика.
+    /// </summary>
+    SeriesDivider = 0,
+
+    /// <summary>
+    /// Мост Уитстона из трёх резисторов (схема мануала AB Electronics для
+    /// ADC Differential Pi с NTC). Напряжение измеряется как разность плеч,
+    /// поэтому при балансе моста оно равно нулю, а не растёт от нуля.
+    /// </summary>
+    WheatstoneBridge = 1
+}
+
+/// <summary>
 /// Конфигурация платы на MCP3424 (4-канальный АЦП 18 бит).
 /// Платы сидят на адресах 0x68..0x6F и читают датчики температуры
 /// (термосопротивления) через делитель с верхним резистором.
@@ -46,10 +65,22 @@ public sealed class AdcBoardConfig
     /// <summary>Коэффициент B терморезистора (например 3950).</summary>
     public double Beta { get; set; } = 3950.0;
 
+    /// <summary>Схема включения датчика: делитель с одним резистором или мост Уитстона.</summary>
+    public AdcDividerKind Divider { get; set; } = AdcDividerKind.SeriesDivider;
+
     /// <summary>Верхний резистор делителя, Ом. Датчик подключён между входом и землёй.</summary>
     public double SeriesOhm { get; set; } = 10000.0;
 
-    /// <summary>Напряжение питания делителя, В (обычно 3.3).</summary>
+    /// <summary>Мост Уитстона: R1, Ом (нижнее плечо опорной половины моста).</summary>
+    public double BridgeResistor1Ohm { get; set; } = 10000.0;
+
+    /// <summary>Мост Уитстона: R2, Ом (верхнее плечо опорной половины моста).</summary>
+    public double BridgeResistor2Ohm { get; set; } = 10000.0;
+
+    /// <summary>Мост Уитстона: R3, Ом (верхнее плечо половины с датчиком).</summary>
+    public double BridgeResistor3Ohm { get; set; } = 10000.0;
+
+    /// <summary>Напряжение питания делителя или моста, В (обычно 3.3).</summary>
     public double SupplyVoltage { get; set; } = 3.3;
 
     /// <summary>Внутренняя опорная на МКП3424, В.</summary>
@@ -92,6 +123,10 @@ public sealed class AdcBoardConfig
         if (ReferenceOhm is < 10 or > 10_000_000) ReferenceOhm = 10000;
         if (Beta is < 100 or > 20000) Beta = 3950;
         if (SeriesOhm is < 10 or > 10_000_000) SeriesOhm = 10000;
+        if (BridgeResistor1Ohm is < 10 or > 10_000_000) BridgeResistor1Ohm = 10000;
+        if (BridgeResistor2Ohm is < 10 or > 10_000_000) BridgeResistor2Ohm = 10000;
+        if (BridgeResistor3Ohm is < 10 or > 10_000_000) BridgeResistor3Ohm = 10000;
+        if (!Enum.IsDefined(Divider)) Divider = AdcDividerKind.SeriesDivider;
         if (SupplyVoltage is < 0.5 or > 30) SupplyVoltage = 3.3;
         if (ReferenceVoltage is < 0.5 or > 5) ReferenceVoltage = 2.048;
 
@@ -145,9 +180,13 @@ public sealed class AdcBoardConfig
         Address = Address,
         Enabled = Enabled,
         Sensor = Sensor,
+        Divider = Divider,
         ReferenceOhm = ReferenceOhm,
         Beta = Beta,
         SeriesOhm = SeriesOhm,
+        BridgeResistor1Ohm = BridgeResistor1Ohm,
+        BridgeResistor2Ohm = BridgeResistor2Ohm,
+        BridgeResistor3Ohm = BridgeResistor3Ohm,
         SupplyVoltage = SupplyVoltage,
         ReferenceVoltage = ReferenceVoltage,
         Gain = Gain,

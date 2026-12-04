@@ -100,6 +100,9 @@ public static class Mcp3424Codec
         if (double.IsNaN(voltage))
             return null;
 
+        if (config.Divider == AdcDividerKind.WheatstoneBridge)
+            return BridgeVoltageToResistance(voltage, config);
+
         var upper = config.SeriesOhm;
         var supply = config.SupplyVoltage;
 
@@ -115,6 +118,57 @@ public static class Mcp3424Codec
             return null;
 
         return upper * voltage / (supply - voltage);
+    }
+
+    /// <summary>
+    /// Мост Уитстона из трёх резисторов и датчика (схема мануала AB Electronics
+    /// «ADC Differential Pi with NTC Thermistors»):
+    /// <code>
+    /// X = (R2·R3 + R3·(R1+R2)·U/Uпит) / (R1 − (R1+R2)·U/Uпит)
+    /// </code>
+    /// В отличие от делителя с одним резистором, здесь ноль вольт — это не отказ,
+    /// а баланс моста: датчик равен R1·R3/R2.
+    /// <para>
+    /// Допускаются и положительные, и отрицательные напряжения. MCP3424 —
+    /// полностью дифференциальный АЦП с диапазоном кода ±ReferenceVoltage/Gain,
+    /// поэтому отрицательная разность измеряется штатно: она означает, что
+    /// сопротивление датчика стало МЕНЬШЕ балансного (мост ушёл в другую
+    /// полуплоскость). Именно так ведёт себя NTC при нагреве выше температуры
+    /// баланса, и раньше такие отсчёты отбрасывались, из-за чего показания
+    /// пропадали при нагреве.
+    /// </para>
+    /// Отбраковываются только выходы за пределы моста: снизу
+    /// U = −Uпит·R2/(R1+R2) (сопротивление стремится к нулю — закоротка),
+    /// сверху U = +Uпит·R1/(R1+R2) (сопротивление стремится к бесконечности — обрыв).
+    /// Обе границы отсекаются проверками знаменателя и знака результата.
+    /// </summary>
+    public static double? BridgeVoltageToResistance(double voltage, AdcBoardConfig config)
+    {
+        if (double.IsNaN(voltage))
+            return null;
+
+        var supply = config.SupplyVoltage;
+        var r1 = config.BridgeResistor1Ohm;
+        var r2 = config.BridgeResistor2Ohm;
+        var r3 = config.BridgeResistor3Ohm;
+
+        if (supply <= 0 || r1 <= 0 || r2 <= 0 || r3 <= 0)
+            return null;
+
+        var ratio = voltage / supply;
+        var denominator = r1 - (r1 + r2) * ratio;
+
+        // Знаменатель <= 0 — напряжение дошло до максимума моста: датчик оборван.
+        if (denominator <= 0)
+            return null;
+
+        var numerator = r2 * r3 + r3 * (r1 + r2) * ratio;
+        var resistance = numerator / denominator;
+
+        if (double.IsNaN(resistance) || double.IsInfinity(resistance) || resistance <= 0)
+            return null;
+
+        return resistance;
     }
 
     /// <summary>

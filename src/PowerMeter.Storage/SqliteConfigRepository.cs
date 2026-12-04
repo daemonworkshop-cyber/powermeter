@@ -486,15 +486,22 @@ public sealed class SqliteConfigRepository : IConfigRepository
     }
 
     private const string AdcInsertSql = """
-        INSERT INTO AdcBoards (Address, Enabled, Sensor, ReferenceOhm, Beta, SeriesOhm,
+        INSERT INTO AdcBoards (Address, Enabled, Sensor, Divider, ReferenceOhm, Beta, SeriesOhm,
+                               BridgeR1, BridgeR2, BridgeR3,
                                SupplyVoltage, ReferenceVoltage, Gain, Resolution, ChannelLabels)
-        VALUES ($address, $enabled, $sensor, $r0, $beta, $series, $supply, $vref, $gain, $resolution, $labels)
+        VALUES ($address, $enabled, $sensor, $divider, $r0, $beta, $series,
+                $bridge1, $bridge2, $bridge3,
+                $supply, $vref, $gain, $resolution, $labels)
         ON CONFLICT(Address) DO UPDATE SET
             Enabled          = excluded.Enabled,
             Sensor           = excluded.Sensor,
+            Divider          = excluded.Divider,
             ReferenceOhm     = excluded.ReferenceOhm,
             Beta             = excluded.Beta,
             SeriesOhm        = excluded.SeriesOhm,
+            BridgeR1         = excluded.BridgeR1,
+            BridgeR2         = excluded.BridgeR2,
+            BridgeR3         = excluded.BridgeR3,
             SupplyVoltage    = excluded.SupplyVoltage,
             ReferenceVoltage = excluded.ReferenceVoltage,
             Gain             = excluded.Gain,
@@ -508,7 +515,8 @@ public sealed class SqliteConfigRepository : IConfigRepository
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Address, Enabled, Sensor, ReferenceOhm, Beta, SeriesOhm,
-                   SupplyVoltage, ReferenceVoltage, Gain, Resolution, ChannelLabels
+                   SupplyVoltage, ReferenceVoltage, Gain, Resolution, ChannelLabels,
+                   Divider, BridgeR1, BridgeR2, BridgeR3
             FROM AdcBoards ORDER BY Address;
             """;
 
@@ -528,7 +536,11 @@ public sealed class SqliteConfigRepository : IConfigRepository
                 ReferenceVoltage = reader.GetDouble(7),
                 Gain = reader.GetInt32(8),
                 Resolution = reader.GetInt32(9),
-                ChannelLabels = DeserializeLabels(reader.IsDBNull(10) ? null : reader.GetString(10))
+                ChannelLabels = DeserializeLabels(reader.IsDBNull(10) ? null : reader.GetString(10)),
+                Divider = reader.IsDBNull(11) ? AdcDividerKind.SeriesDivider : (AdcDividerKind)reader.GetInt32(11),
+                BridgeResistor1Ohm = reader.IsDBNull(12) ? 10000 : reader.GetDouble(12),
+                BridgeResistor2Ohm = reader.IsDBNull(13) ? 10000 : reader.GetDouble(13),
+                BridgeResistor3Ohm = reader.IsDBNull(14) ? 10000 : reader.GetDouble(14)
             };
 
             board.Normalize();
@@ -614,9 +626,13 @@ public sealed class SqliteConfigRepository : IConfigRepository
         command.Parameters.AddWithValue("$address", board.Address);
         command.Parameters.AddWithValue("$enabled", board.Enabled ? 1 : 0);
         command.Parameters.AddWithValue("$sensor", (int)board.Sensor);
+        command.Parameters.AddWithValue("$divider", (int)board.Divider);
         command.Parameters.AddWithValue("$r0", board.ReferenceOhm);
         command.Parameters.AddWithValue("$beta", board.Beta);
         command.Parameters.AddWithValue("$series", board.SeriesOhm);
+        command.Parameters.AddWithValue("$bridge1", board.BridgeResistor1Ohm);
+        command.Parameters.AddWithValue("$bridge2", board.BridgeResistor2Ohm);
+        command.Parameters.AddWithValue("$bridge3", board.BridgeResistor3Ohm);
         command.Parameters.AddWithValue("$supply", board.SupplyVoltage);
         command.Parameters.AddWithValue("$vref", board.ReferenceVoltage);
         command.Parameters.AddWithValue("$gain", board.Gain);
